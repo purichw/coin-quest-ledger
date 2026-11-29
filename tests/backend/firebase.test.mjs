@@ -9,6 +9,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { resetAccountWithPassword, recoveryHashFor } from '../../api/account-recovery-core.js';
 import { takeRecoveryAttempt } from '../../api/recovery-rate-limit.js';
 import { cleanTripReferences, commitOps, lockAccountForDeletion } from '../../api/admin-delete-user.js';
+import { runPartyLedger } from '../../server/party-ledger.js';
 import '../../shared/pointy-logic.js';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error('Run npm run test:backend; production must never be used.');
@@ -177,14 +178,21 @@ test('web recovery key rotation preserves character and name changed on another 
 test('web invitation acceptance retries a concurrent board write without losing it', async () => {
   const s = await seed(); const path = `users/${s.uid}/boardInvites/atomic`;
   await admin.doc(path).set({ tripId: 'board', targetOwnerUid: s.uid, targetCharacterId: '5678', status: 'pending', expiresAt: Date.now() + 60_000 });
-  await admin.doc('trips/board').set({ participants: [], expenses: [] });
-  let changed = false;
-  const db = compat(s.db, async path => { if (path === 'trips/board' && !changed) { changed = true; await admin.doc(path).update({ expenses: [{ id: 'concurrent-expense', amount: 100 }] }); } });
-  await browser.PointyBoardInvites.respond({ db, account: s.user, inviteId: 'atomic', status: 'accepted', mutateBoard(data, invite, account) { return { ...data, participants: [account.character.name] }; } });
-  const board = (await admin.doc('trips/board').get()).data();
-  assert.equal(board.expenses[0].id, 'concurrent-expense'); assert.deepEqual(board.participants, ['Hero']);
+  const ref = admin.doc('trips/board');
+  await ref.set({ tripName: 'Board', participants: ['Owner'], expenses: [], access: { ownerUids: ['owner'] } });
+  await Promise.all([
+    runPartyLedger(admin, { uid: s.uid }, { boardId: 'board', action: 'accept-invite', inviteId: 'atomic' }),
+    admin.runTransaction(async tx => {
+      const current = (await tx.get(ref)).data();
+      const expenses = [...current.expenses, { id: 'concurrent-expense', desc: 'Dinner', paidBy: 'Owner', sharedBy: ['Owner'], amount: 100 }];
+      const campaigns = current.campaigns?.map(c => c.id === current.activeCampaignId ? { ...c, expenses } : c);
+      tx.update(ref, { expenses, ...(campaigns ? { campaigns } : {}) });
+    })
+  ]);
+  const board = (await ref.get()).data();
+  assert.equal(board.expenses[0].id, 'concurrent-expense'); assert.deepEqual(board.participants, ['Owner', 'Hero']);
   assert.equal((await admin.doc(path).get()).data().status, 'accepted');
-  await assert.rejects(browser.PointyBoardInvites.respond({ db, account: s.user, inviteId: 'atomic', status: 'declined' }), /no-longer-pending/);
+  await assertFails(updateDoc(doc(s.db, path), { status: 'declined', respondedAt: Date.now() }));
 });
 
 test('Admin publish rejects stale drafts and URL collisions; only changed boards are written', async () => {

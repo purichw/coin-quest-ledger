@@ -107,6 +107,23 @@ jobs:
       - name: Checkout
         if: steps.vercel-token.outputs.enabled == 'true'
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check whether Firestore Rules need a staged rollout
+        if: steps.vercel-token.outputs.enabled == 'true'
+        id: rollout
+        env:
+          PREVIOUS_SHA: ${{ github.event.before }}
+        run: |
+          before="${PREVIOUS_SHA:-$(git rev-parse --verify HEAD^ 2>/dev/null || true)}"
+          if [[ "$before" =~ ^[0-9a-f]{40}$ ]] &&
+             git cat-file -e "$before^{commit}" 2>/dev/null &&
+             git diff --quiet "$before" "$GITHUB_SHA" -- firestore.rules; then
+            echo "stage=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stage=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node
         if: steps.vercel-token.outputs.enabled == 'true'
@@ -134,11 +151,18 @@ jobs:
       - name: Deploy production
         if: steps.vercel-token.outputs.enabled == 'true'
         id: deploy
+        env:
+          STAGE_ROLLOUT: ${{ steps.rollout.outputs.stage }}
         run: |
-          deployment_url="$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }})"
+          arguments=(--prebuilt --prod)
+          if [ "$STAGE_ROLLOUT" != "false" ]; then
+            arguments+=(--skip-domain)
+            echo "Production promotion awaits the Firestore Rules rollout."
+          fi
+          deployment_url="$(vercel deploy "${arguments[@]}" --token=${{ secrets.VERCEL_TOKEN }})"
           echo "url=$deployment_url" >> "$GITHUB_OUTPUT"
           echo "$deployment_url"
 
       - name: Update canonical alias
-        if: steps.vercel-token.outputs.enabled == 'true'
+        if: steps.vercel-token.outputs.enabled == 'true' && steps.rollout.outputs.stage == 'false'
         run: vercel alias set "${{ steps.deploy.outputs.url }}" coinquestledger.vercel.app --token=${{ secrets.VERCEL_TOKEN }}

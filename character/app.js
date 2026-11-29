@@ -60,15 +60,7 @@ function resolveAvatarFile(clsId, gender, skinId = '') {
   return portraitFile(found?.res || base);
 }
 function initFirebase() {
-  if (TEST_MODE || firebase.apps.length) return;
-  firebase.initializeApp({
-    apiKey: "AIzaSyBDDC1sJnITQOqyp1qiPGvB1KLuUH1B28o",
-    authDomain: "pointy-personal-toolkit.firebaseapp.com",
-    projectId: "pointy-personal-toolkit",
-    storageBucket: "pointy-personal-toolkit.firebasestorage.app",
-    messagingSenderId: "901775387853",
-    appId: "1:901775387853:web:030f47acc78c71a5548d84"
-  });
+  if (!TEST_MODE) window.PointyFirebase.init();
 }
 function tripUrl(id) {
   const url = `/trip/?id=${encodeURIComponent(id)}`;
@@ -150,8 +142,9 @@ async function loadBoards() {
       .filter(Boolean);
   }
   initFirebase();
-  const snap = await freshFirestoreGet(firebase.firestore().collection('trips'));
-  return snap.docs.map(doc => ({ id: doc.id, data: doc.data() || {} }));
+  if (!window.PointyFirebase.auth()?.currentUser) return [];
+  const { entries } = await window.PointyFirebase.partyLedger('list', { includeArchived: true });
+  return entries;
 }
 function copy() {
   const en = LANG === 'en';
@@ -320,7 +313,7 @@ async function setBoardArchived(id, archived) {
   }
   initFirebase();
   try {
-    await firebase.firestore().collection('trips').doc(String(id)).set({ archived: !!archived, updatedAt: Date.now() }, { merge: true });
+    await window.PointyFirebase.partyLedger('archive', { boardId: String(id), archived: !!archived });
     boot();
   } catch (_) {
     const status = document.getElementById('profile-status');

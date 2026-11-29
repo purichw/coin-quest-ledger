@@ -71,13 +71,49 @@ function cloudFixture({ existing, delayed, signedOut, ownedBoard, moduleError, a
     writes.forEach(([path, value, merge]) => { records[path] = merge ? { ...records[path], ...value } : value; });
     sessionStorage.setItem('qa-cloud-records', JSON.stringify(records)); return result;
   } };
+  async function partyLedger(action, { boardId, title, state, includeArchived = false } = {}) {
+    await ready;
+    if (action === 'list') {
+      const { docs } = await collection('trips').get();
+      const entries = docs.map(doc => ({ id: doc.id, data: doc.data(), role: 'owner' }))
+        .filter(({ data }) => data.access?.ownerUids?.includes(user.uid) && (includeArchived || !data.archived))
+        .sort((a, b) => (b.data.updatedAt || 0) - (a.data.updatedAt || 0));
+      return { entries, notices: [] };
+    }
+    const ref = db.collection('trips').doc(boardId);
+    if (action === 'exists') return { exists: snapshot(ref.path).exists };
+    if (action === 'create' || action === 'save') {
+      await db.runTransaction(async tx => {
+        const doc = await tx.get(ref);
+        if (action === 'save') {
+          if (!doc.exists) throw new Error('board-unavailable');
+          tx.update(ref, { ...state, updatedAt: Date.now() });
+          return;
+        }
+        if (doc.exists) throw new Error('board-exists');
+        const character = records['users/' + user.uid]?.character;
+        tx.set(ref, { tripName: title, participants: character ? [character.name] : [], expenses: [],
+          characterIds: character ? { [character.name]: character.id } : {},
+          access: { ownerUids: [user.uid] }, admin: { characterId: character?.id || '' }, updatedAt: Date.now() });
+      });
+    } else if (action !== 'read') {
+      throw new Error('Unhandled fixture ledger action ' + action);
+    }
+    const board = snapshot(ref.path).data();
+    if (!board) throw new Error('board-unavailable');
+    const person = Object.keys(board.characterIds || {}).find(name => board.characterIds[name] === hero.id) || '';
+    const role = board.access?.ownerUids?.includes(user.uid) ? 'owner' : 'visitor';
+    return { view: { id: boardId, title: board.tripName, role, board: role === 'owner' ? board : undefined,
+      person, roster: person ? [{ uid: user.uid, name: person, characterId: hero.id, leftAt: null }] : [],
+      revision: 1, status: 'open', tracking: true, history: [], requests: [], pending: [] } };
+  }
   window.qaAuthCalls = 0;
   const failAuth = async () => { window.qaAuthCalls++; if (authDelay) await new Promise(resolve => { window.qaReleaseSignIn = resolve; }); throw Object.assign(new Error('Unexpected auth request'), { code: authError }); };
   const acceptAuth = async email => { window.qaAuthCalls++; user.email = email; auth.currentUser = user; sessionStorage.setItem('qa-signed-in', JSON.stringify(user)); return { user }; };
   const auth = { currentUser: JSON.parse(sessionStorage.getItem('qa-signed-in') || 'null') || (signedOut ? null : user), onAuthStateChanged: callback => { setTimeout(() => callback(auth.currentUser), 0); return () => {}; }, signOut: async () => { auth.currentUser = null; sessionStorage.removeItem('qa-signed-in'); }, signInWithEmailAndPassword: newAccount || recoveryAccount ? acceptAuth : failAuth, createUserWithEmailAndPassword: newAccount ? acceptAuth : failAuth };
   window.firebase = { apps: [{}], auth: () => auth, firestore: Object.assign(() => db, { FieldValue: { serverTimestamp: () => Date.now(), delete: () => null } }) };
   window.qaModuleError = moduleError;
-  window.PointyFirebase = { init: () => window.firebase, auth: () => auth, firestore: () => db, serverTimestamp: () => Date.now(), freshGet: ref => {
+  window.PointyFirebase = { init: () => window.firebase, auth: () => auth, firestore: () => db, serverTimestamp: () => Date.now(), partyLedger, freshGet: ref => {
     if (ref.path?.startsWith('playerModules/') && window.qaModuleError) return Promise.reject(new Error('FirebaseError: internal database project path'));
     return ref.get();
   } };
@@ -103,9 +139,11 @@ test('Account drawer refresh uses a local skeleton and recovers from failure wit
   await installCloud(page, { existing: true, ownedBoard: true }); await page.goto('/');
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
   await page.evaluate(() => {
-    const original = PointyFirebase.freshGet;
-    PointyFirebase.freshGet = ref => !ref.path ? new Promise((_, reject) => { window.failBoards = () => reject(new Error('TEST offline')); }) : original(ref);
-    window.restoreBoardRead = () => { PointyFirebase.freshGet = original; };
+    const original = PointyFirebase.partyLedger;
+    PointyFirebase.partyLedger = (action, values) => action === 'list'
+      ? new Promise((_, reject) => { window.failBoards = () => reject(new Error('TEST offline')); })
+      : original(action, values);
+    window.restoreBoardRead = () => { PointyFirebase.partyLedger = original; };
   });
   await page.locator('[data-profile-hub="profile"]').click();
   await expect(page.locator('.pd-boards .cq-skeleton')).toBeVisible();
@@ -133,9 +171,11 @@ test('Board settings uses a local skeleton then error and retry for its board li
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
   await page.evaluate(() => {
     S.admin.ownerHash = currentOwnerHash();
-    const original = PointyFirebase.freshGet;
-    PointyFirebase.freshGet = ref => !ref.path ? new Promise((_, reject) => { window.failSettingsBoards = () => reject(new Error('TEST offline')); }) : original(ref);
-    window.restoreSettingsRead = () => { PointyFirebase.freshGet = original; };
+    const original = PointyFirebase.partyLedger;
+    PointyFirebase.partyLedger = (action, values) => action === 'list'
+      ? new Promise((_, reject) => { window.failSettingsBoards = () => reject(new Error('TEST offline')); })
+      : original(action, values);
+    window.restoreSettingsRead = () => { PointyFirebase.partyLedger = original; };
   });
   await page.locator('.board-banner-actions [data-action="settings"]').click();
   await page.locator('[data-settings-nav="board"]').click();
@@ -291,7 +331,7 @@ test('profile lists a Firebase-owned board even without legacy character/name ow
   await expect(page.locator('.login-gate')).toHaveCount(0);
   const profile = page.locator('[data-profile-hub="profile"]');
   if (await profile.isVisible()) await profile.click();
-  else { await page.getByRole('button', { name: 'Menu', exact: true }).click(); await page.locator('[data-mm-action="profile"]').click(); }
+  else { await page.getByRole('button', { name: /^(Menu|เมนู)$/ }).click(); await page.locator('[data-mm-action="profile"]').click(); }
   await expect(page.locator('.pd-boards')).toContainText('TEST UID-owned board');
   await expect(page.locator('.pd-boards a')).toHaveAttribute('href', '/trip/?id=4466');
 });

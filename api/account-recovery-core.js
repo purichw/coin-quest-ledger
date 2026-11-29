@@ -14,10 +14,10 @@ export function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export function readBody(req) {
+export function readBody(req, maxBytes = 32_000) {
   const parse = value => {
     const raw = typeof value === 'string' || Buffer.isBuffer(value) ? String(value) : JSON.stringify(value);
-    if (Buffer.byteLength(raw || '') > 32_000) throw new Error('Request body too large.');
+    if (Buffer.byteLength(raw || '') > maxBytes) throw new Error('Request body too large.');
     const body = raw ? JSON.parse(raw) : {};
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Expected a JSON object.');
     return body;
@@ -27,7 +27,7 @@ export function readBody(req) {
     let raw = '';
     req.on('data', chunk => {
       raw += chunk;
-      if (Buffer.byteLength(raw) > 32_000) {
+      if (Buffer.byteLength(raw) > maxBytes) {
         reject(new Error('Request body too large.'));
         req.destroy();
       }

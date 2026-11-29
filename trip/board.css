@@ -180,3 +180,33 @@ body:has(.party-hero-picker) { overflow: hidden; }
   .board-sticky { right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); }
   .board-add-shortcut { font-size: 11px; padding-inline: 10px; }
 }
+.ledger-access { padding: 1rem; margin-block: 0 1rem; }
+.ledger-access[hidden] { display: none; }
+.ledger-access :is(h1, h2, h3, h4, p) { margin-block: .35rem .65rem; }
+.ledger-row, .ledger-actions, .ledger-form, .ledger-state {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem;
+}
+.ledger-row { justify-content: space-between; overflow-wrap: anywhere; }
+.ledger-row + .ledger-row { margin-top: .35rem; }
+.ledger-details { margin-top: .55rem; }
+.ledger-details > summary { cursor: pointer; min-height: 2rem; padding-block: .25rem; font-weight: 600; }
+.ledger-details > :not(summary), .ledger-history-group { margin-top: .55rem; }
+.ledger-history-group { border-top: 1px solid var(--border); padding-top: .55rem; }
+.ledger-form label { min-width: min(100%, 14rem); }
+.ledger-form .field-input { margin-top: .2rem; }
+.ledger-restricted :is(.board-banner, .board-columns, .board-log, .board-sticky, #save-status) { display: none !important; }
+.ledger-restricted .ledger-access { margin-top: 1rem; }
+.ledger-expenses-closed :is(#entry-section, .board-sticky, .board-edit-mark, [data-action="clear-expenses"]) { display: none !important; }
+.ledger-member :is(.board-edit-mark, [data-action="clear-expenses"], [data-action="template-modal"], [data-action="import-modal"]) { display: none !important; }
+.ledger-review {
+  width: min(30rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  color: var(--ink); background: var(--paper, var(--card, #fff8eb));
+  border: 1px solid var(--border); border-radius: 1rem; padding: 1rem;
+}
+.ledger-review::backdrop { background: rgb(0 0 0 / .55); }
+.ledger-review h2 { margin: 0; }
+.ledger-review-rows { margin-block: .75rem; }
+.ledger-review .ledger-actions { justify-content: flex-end; }
+.ledger-repay-field { display: grid; gap: .25rem; margin-block: .65rem; }
+.ledger-log-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }

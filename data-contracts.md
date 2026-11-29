@@ -74,6 +74,7 @@ Source of truth for Party Ledger boards in normal mode. Normalization lives in `
   campaigns: Campaign[],
   admin: BoardAdminMeta,
   access?: TripAccessMeta,
+  webLedger?: WebLedgerAccess,
   settings: TripSettings,
   updatedAt: timestamp
 }
@@ -84,9 +85,16 @@ Important rules:
 - `participants` names are still important keys across several maps.
 - `characterIds[name]` links a board participant to `/character/?id=####`.
 - `admin.characterId` is optional and links Board Admin ownership to a Character ID when known.
-- `access` is forward-compatible access metadata written by current boards. It is
-  not yet enforced by Firestore Rules; `trips` remain signed-in-only until the
-  owner/member migration is complete.
+- The Web Party Ledger API uses `webLedger` for the sole owner UID, active and
+  former membership, join and transfer requests, pending repayments, phase,
+  tracking, and a concurrency revision. `access` stores derived UID/Character
+  ID lookups. Managed writes use the authenticated API.
+- Resolve existing membership from verified Character IDs and an existing
+  owner pointer. A legacy board gains the new metadata transactionally on
+  its first Web mutation. Preserve campaign history and original repayments.
+- `trips/{id}/partyHistory` stores actor, time, affected campaign, and before
+  and after values. `partyLedgerNotices/{uid}/items` stores one-time notices
+  for eligible former members. Both are exposed through authorized projections.
 - `settings.theme` is legacy/module-local and must not override global `localStorage.pointy_theme` on route load.
 - Preserve unknown fields when editing a board unless the operation is explicitly "publish normalized snapshot".
 

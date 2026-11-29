@@ -659,9 +659,9 @@ test('Debt Dragon uses the signed-in account hero instead of legacy slayer ident
     }));
   });
   await page.goto('/debt/', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: 'มังกรหนี้' })).toBeVisible();
-  await expect(page.locator('#slayer-name')).toHaveValue('P');
-  await expect(page.locator('#slayer-name')).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('heading', { name: 'มังกรหนี้', level: 1, exact: true })).toBeVisible();
+  await expect(page.locator('strong.slayer-name')).toHaveText('P');
+  await expect(page.locator('input.slayer-name')).toHaveCount(0);
   await expect(page.locator('.slayer-rank')).toContainText('นักเล่นแร่');
   await expect(page.locator('.char-id-link')).toHaveText('#2468');
   await expect(page.locator('.account-hero-note')).toHaveCount(0);

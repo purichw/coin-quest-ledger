@@ -97,6 +97,9 @@ Pushes to `main`:
 - require both the web/backend and native-contract jobs to pass;
 - if `VERCEL_TOKEN` is set, pull Vercel production env, build, deploy prebuilt
   production, and alias `coinquestledger.vercel.app`;
+- when `firestore.rules` changes or Git history cannot verify it stayed the
+  same, build and deploy the candidate with `--skip-domain`. Verify and publish
+  the matching Rules before promoting that URL with `vercel promote`;
 - if `VERCEL_TOKEN` is missing, tests still run and deploy is skipped with a
   warning.
 
@@ -177,6 +180,11 @@ npx firebase-tools deploy --only firestore:rules --project pointy-personal-toolk
 
 After rules deploy, verify affected live auth/data paths. See
 `SECURITY_AND_FIREBASE_RULES.md`.
+
+For managed Party Ledger changes, wait for the tested Vercel candidate to be
+ready, record the active Rules release, then activate and verify the candidate
+Rules before promoting the web candidate. This protects managed boards before
+the new web API starts writing them. Use the candidate URL from the same CI run.
 
 For the October shared-backend rollout, publish the atomic-signup/invite clients
 and APIs before tightening Rules. Deploy Rules as soon as the web CI promotion

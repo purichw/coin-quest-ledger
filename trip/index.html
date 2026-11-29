@@ -560,6 +560,7 @@
       <div class="board-total"><span data-board-label="total"></span><strong id="party-total">฿0</strong></div>
     </section>
     <div id="save-status" role="status"></div>
+    <section class="panel ledger-access" id="ledger-access" hidden></section>
     <div class="board-columns">
     <div class="board-left">
     <section class="panel board-members">
@@ -618,6 +619,7 @@
   <div class="quick-toggles" id="quick-toggles"></div>
   <button class="settings-fab" type="button" data-action="settings" aria-label="Settings" title="Settings">⚙</button>
   <div id="app-overlays"></div>
+  <dialog id="ledger-review" class="ledger-review" aria-labelledby="ledger-review-title"></dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
@@ -636,6 +638,7 @@
   <script src="/trip/entry.js"></script>
   <script src="/trip/board.js"></script>
   <script src="/trip/settings.js"></script>
+  <script src="/trip/ledger-access.js"></script>
   <script src="/trip/app.js"></script>
   <script src="/shared/profile-session.js"></script>
   <script src="/shared/profile-auth.js"></script>

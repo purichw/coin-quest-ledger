@@ -25,6 +25,14 @@ function safePath(urlPath) {
 }
 
 const server = http.createServer((req, res) => {
+  if (req.url?.split('?')[0] === '/api/party-ledger' && process.env.GCLOUD_PROJECT === 'demo-coin-quest'
+    && process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    import('../api/party-ledger.js').then(({ default: handle }) => handle(req, res)).catch(() => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    return;
+  }
   const target = safePath(req.url || '/');
   if (!target) {
     res.writeHead(403).end('Forbidden');

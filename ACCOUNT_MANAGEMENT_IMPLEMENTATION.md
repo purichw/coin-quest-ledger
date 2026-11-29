@@ -2,7 +2,7 @@
 
 Account-flow baseline verified: 2026-08-31
 Domain/auth configuration updated and verified: 2026-10-14
-OAuth branding follow-up: 2026-10-19 — public policy pages deployed; OAuth app In production; branding still under manual Google review (see below).
+OAuth branding follow-up: 2026-10-27 — public policy pages deployed; OAuth app In production; branding still under manual Google review (see below).
 Native owner recovery display: 2026-10-16 source update; final release pending.
 
 This document describes the current implementation path from account creation to

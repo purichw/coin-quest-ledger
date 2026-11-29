@@ -1,6 +1,6 @@
 # Google OAuth branding — 15 October 2026
 
-Status (19 October 2026, Bangkok): **website changes deployed; OAuth app In
+Status (27 October 2026, Bangkok): **website changes deployed; OAuth app In
 production; branding submitted for manual review and currently under review.**
 
 ## Saved configuration
@@ -108,6 +108,91 @@ No new finding or Publish control is visible. No configuration changes or
 resubmission were made; the existing daily follow-up remains active. The real
 Google sign-in name has not yet been confirmed as changed.
 Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-19/branding-under-review.png`
+(ignored).
+
+### 20 October scheduled check
+
+Verification Center still shows **Your branding is currently under review**.
+No new finding or Publish control is visible. Configuration and review submission
+were left unchanged. The real sign-in name remains unconfirmed; daily monitoring
+continues without a user notification while the review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-20/branding-under-review.png`
+(ignored).
+
+### 21 October scheduled check
+
+Verification Center still shows **Your branding is currently under review**.
+No new finding or Publish control is visible. Data access still requires no
+verification because no sensitive/restricted scopes are requested. No settings
+were changed and no review was resubmitted. The real sign-in name remains
+unconfirmed; the existing daily follow-up continues while Google reviews branding.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-21/branding-under-review.png`
+(ignored).
+
+### 22 October scheduled check
+
+Verification Center still shows **Your branding is currently under review**.
+No new finding or Publish control is visible. Data access still requires no
+verification because no sensitive/restricted scopes are requested. The in-app
+browser was unavailable, so the check used the existing signed-in Chrome session.
+No settings were changed and no review was resubmitted. The real sign-in name
+remains unconfirmed; the existing daily follow-up continues while review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-22/branding-under-review.png`
+(ignored).
+
+### 23 October scheduled check
+
+Verification Center in the existing signed-in Chrome session still shows
+**Your branding is currently under review**. No new finding or Publish control
+is visible. Data access still requires no verification for sensitive/restricted
+scopes. No configuration changes or resubmission were made. The real Google
+sign-in name remains unconfirmed; daily follow-up continues without notification
+while the review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-23/branding-under-review.png`
+(ignored).
+
+### 24 October scheduled check
+
+Verification Center in the existing signed-in Chrome session still shows
+**Your branding is currently under review**. No new finding or Publish control
+is visible. Data access still requires no verification because no sensitive or
+restricted scopes are requested. No settings were changed or review resubmitted.
+The real Google sign-in name remains unconfirmed; daily follow-up continues
+silently while the review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-24/branding-under-review.png`
+(ignored).
+
+### 25 October scheduled check
+
+Verification Center in the existing signed-in Chrome session still shows
+**Your branding is currently under review**. No new finding or Publish control
+is visible. Data access still requires no verification because no sensitive or
+restricted scopes are requested. No settings were changed and no review was
+resubmitted. The real Google sign-in name remains unconfirmed; the existing daily
+follow-up continues silently while review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-25/branding-under-review.png`
+(ignored).
+
+### 26 October scheduled check
+
+Verification Center in the existing signed-in Chrome session still shows
+**Your branding is currently under review**. No new finding or Publish control
+is visible. Data access still requires no verification because no sensitive or
+restricted scopes are requested. No configuration changes or resubmission were
+made. The real Google sign-in name remains unconfirmed; daily follow-up continues
+silently while the review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-26/branding-under-review.png`
+(ignored).
+
+### 27 October scheduled check
+
+Verification Center in the existing signed-in Chrome session still shows
+**Your branding is currently under review**. No new finding or Publish control
+is visible. Data access still requires no verification because no sensitive or
+restricted scopes are requested. No configuration changes or resubmission were
+made. The real Google sign-in name remains unconfirmed; daily follow-up continues
+silently while the review is pending.
+Fresh evidence: `mobile/.artifacts/oauth-branding-2026-10-27/branding-under-review.png`
 (ignored).
 
 Google requires a public descriptive home page, policy/terms links and domain

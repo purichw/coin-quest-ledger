@@ -337,6 +337,7 @@
   let inviteLoadError = false;
   let inviteRequest = null;
   let liveTripEntries = [];
+  let ledgerNotices = [];
   let liveModules = null;
   let liveModulesUid = '';
   let liveTripLoadKey = '';
@@ -815,40 +816,17 @@
   function cleanCharacterIdValue(value) {
     return String(value || '').replace(/\D/g, '').slice(0, 4);
   }
-  function tripMentionsCharacter(data, characterId) {
-    const id = cleanCharacterIdValue(characterId);
-    if (!id) return false;
-    const hasId = item => Object.values(item?.characterIds || {}).some(value => cleanCharacterIdValue(value) === id);
-    return hasId(data) || (Array.isArray(data?.campaigns) && data.campaigns.some(hasId));
-  }
   function liveTripKey(account = loadAuth()) {
     return `${account?.uid || ''}:${ownCharacterId(account)}:${currentOwnerHash()}`;
   }
   function shouldUseLiveTripEntries(account = loadAuth()) {
     return !TEST_MODE && account?.provider === 'firebase' && firebaseAuthResolved && !!account?.uid && !!cloudDb();
   }
-  function relevantLiveTripEntry(doc, account = loadAuth()) {
-    const data = doc?.data?.() || {};
-    const admin = data.admin || {};
-    const character = accountCharacter(account);
-    const characterId = ownCharacterId(account);
-    const ownerHashValue = currentOwnerHash();
-    const adminNameMatch = admin.adminName && (admin.adminName === account?.name || admin.adminName === character?.name);
-    if (
-      tripMentionsCharacter(data, characterId)
-      || cleanCharacterIdValue(admin.characterId) === characterId
-      || (ownerHashValue && admin.ownerHash === ownerHashValue)
-      || (account?.uid && data.access?.ownerUids?.includes(account.uid))
-      || adminNameMatch
-    ) {
-      return { id: doc.id, data };
-    }
-    return null;
-  }
   async function loadLiveTripEntries({ force = false } = {}) {
     const account = loadAuth();
     if (!shouldUseLiveTripEntries(account)) {
       liveTripEntries = [];
+      ledgerNotices = [];
       liveModules = null; liveModulesUid = '';
       liveTripLoadKey = '';
       liveTripLoaded = false;
@@ -859,8 +837,8 @@
     if (liveTripLoading) return liveTripEntries;
     liveTripLoading = true;
     try {
-      const [snap, modules, activity] = await Promise.all([
-        cloudFreshGet(cloudDb().collection('trips')),
+      const [ledger, modules, activity] = await Promise.all([
+        window.PointyFirebase.partyLedger('list'),
         cloudFreshGet(cloudDb().collection('playerModules').doc(account.uid)),
         cloudDb().runTransaction(async tx => {
           const ref = cloudDb().collection('users').doc(account.uid); const user = await tx.get(ref);
@@ -873,13 +851,15 @@
       if (loadAuth()?.uid !== account.uid) return [];
       liveModules = modules.data() || {}; liveModulesUid = account.uid;
       patchProfile(activity);
-      liveTripEntries = snap.docs.map(doc => relevantLiveTripEntry(doc, account)).filter(Boolean);
+      liveTripEntries = ledger.entries || [];
+      ledgerNotices = ledger.notices || [];
       liveTripLoadKey = key;
       liveTripLoaded = true;
       return liveTripEntries;
     } catch (err) {
       console.warn('Live board load failed', err);
       liveTripEntries = [];
+      ledgerNotices = [];
       liveTripLoaded = false;
       return liveTripEntries;
     } finally {
@@ -901,7 +881,11 @@
   function tripEntries() {
     const out = [];
     const current = currentTripState();
-    if (current?.id && current?.data) out.push(current);
+    if (current?.id && current?.data) {
+      const latest = liveTripEntries.find(entry => entry.id === current.id);
+      if (latest && !TEST_MODE) out.push(latest);
+      else if (!liveTripLoaded || TEST_MODE) out.push(current);
+    }
     liveTripEntries.forEach(entry => {
       if (entry?.id && !out.some(x => x.id === entry.id)) out.push(entry);
     });
@@ -990,21 +974,6 @@
     campaign.settleXp = { ...(campaign.settleXp || {}) };
     return name;
   }
-  async function readTripForInvite(tripId) {
-    if (TEST_MODE) {
-      const raw = sessionStorage.getItem('pointy_test_trip_' + tripId);
-      return raw ? JSON.parse(raw) : null;
-    }
-    const snap = await cloudFreshGet(cloudDb().collection('trips').doc(tripId));
-    return snap.exists ? (snap.data() || {}) : null;
-  }
-  async function writeTripForInvite(tripId, data) {
-    if (TEST_MODE) {
-      sessionStorage.setItem('pointy_test_trip_' + tripId, JSON.stringify({ ...data, updatedAt: Date.now() }));
-      return;
-    }
-    await cloudDb().collection('trips').doc(tripId).set({ ...data, updatedAt: cloudNow() }, { merge: true });
-  }
   async function updateInviteStatus(invite, status) {
     const account = loadAuth();
     await window.PointyBoardInvites.updateStatus({ invite, status, account, testMode: TEST_MODE, db: cloudDb() });
@@ -1031,13 +1000,14 @@
       return data;
       };
       if (TEST_MODE) {
-      const data = await readTripForInvite(invite.tripId);
-      if (!data || data.archived) throw new Error('missing-trip');
-      join(data, invite, account);
-      await writeTripForInvite(invite.tripId, data);
-      await updateInviteStatus(invite, 'accepted');
+        const key = 'pointy_test_trip_' + invite.tripId;
+        const data = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (!data || data.archived) throw new Error('missing-trip');
+        join(data, invite, account);
+        sessionStorage.setItem(key, JSON.stringify({ ...data, updatedAt: Date.now() }));
+        await updateInviteStatus(invite, 'accepted');
       } else {
-        await window.PointyBoardInvites.respond({ inviteId, status: 'accepted', account, db: cloudDb(), mutateBoard: join });
+        await window.PointyFirebase.partyLedger('accept-invite', { boardId: invite.tripId, inviteId });
         boardInvites = boardInvites.filter(item => item.id !== inviteId);
       }
       showMiniToast(s().remInviteAccepted);
@@ -1237,9 +1207,16 @@
       else if (due.days <= 5) copy.push({ ...item, kind: 'due', sub: due.days === 0 ? s().remToday : s().remDueIn.replace('{n}', due.days), days: due.days });
     });
     const cid = String(accountCharacter(loadAccount())?.id || '');
+    ledgerNotices.forEach(item => {
+      const amount = Number(item.amount) || 0;
+      copy.push({ id: 'late-share-' + item.id, kind: 'settle', symbol: 'coins',
+        title: lang() === 'en' ? 'New expense from a previous trip' : 'มีค่าใช้จ่ายย้อนหลัง',
+        detail: item.title, amount: '฿' + amount.toLocaleString(lang(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        amountTone: 'negative', readVersion: String(item.at), href: '/trip/?id=' + encodeURIComponent(item.boardId) });
+    });
     tripEntries().forEach(entry => {
       const board = entry.data;
-      if (board.archived) return;
+      if (board.archived || board.tracking === false) return;
       const names = Object.keys(board.characterIds || {}).filter(n => String(board.characterIds[n]) === cid && !board.guestHeroes?.[n]);
       const txns = (window.PointyLogic?.pendingSettlements?.(board) || []).filter(t => names.includes(t.from) || names.includes(t.to));
       if (txns.length) {
@@ -1928,7 +1905,7 @@
     if (overlay?.querySelector('.rem-panel')) window.PointyProfileReminders.update(overlay, reminderData());
   }
   function reloadReminderInvites() {
-    const loading = loadBoardInvites({ force: true });
+    const loading = Promise.all([loadBoardInvites({ force: true }), loadLiveTripEntries({ force: true })]);
     renderRemindersOverlay();
     loading.then(() => {
       reminders = computeReminders();
@@ -2209,6 +2186,7 @@
     computeReminders,
     evalAchievements,
     showProfile,
+    showLogin: showLoginGate,
     showReminders,
     showTour,
     signOut,

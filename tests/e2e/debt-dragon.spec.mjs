@@ -2,19 +2,20 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
 const evidence = process.env.POINTY_QA_DIR || 'docs/debt-dragon-redesign-2026-10-13/qa';
-async function fixture(page) {
+async function fixture(page, { empty = false } = {}) {
   await page.clock.setFixedTime(new Date('2026-06-14T12:00:00+07:00'));
-  await page.addInitScript(() => {
+  await page.addInitScript(empty => {
     if (sessionStorage.getItem('debt-design-fixture')) return;
     sessionStorage.setItem('debt-design-fixture', '1');
     localStorage.setItem('lang', 'th');
     localStorage.setItem('pointy_theme', 'tavern');
     localStorage.setItem('pointy_debt_settings_v1', JSON.stringify({ theme: 'tavern', sound: false, animations: false, battlefx: 'minimal', strategy: 'avalanche' }));
     localStorage.setItem('pointy_profile_v1', JSON.stringify({ tourSeen: true }));
-  });
+    if (empty) localStorage.setItem('pointy_test_debt_v1', JSON.stringify({ dragons: [] }));
+  }, empty);
   await page.goto('/debt/?test=1');
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
-  await expect(page.locator('.dragon-card[data-dragon-id]')).toHaveCount(4);
+  await expect(page.locator('.dragon-card[data-dragon-id]')).toHaveCount(empty ? 0 : 4);
   await page.evaluate(() => document.fonts.ready);
 }
 async function noOverflow(page) {
@@ -189,8 +190,78 @@ test('Debt narrow layout, archived restore, settings keyboard and empty state', 
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#debt-manage .dc-remove').click();
   await expect(page.locator('.dragon-card')).toHaveCount(0);
-  await expect(page.locator('.debt-no-results')).toBeVisible();
+  await expect(page.locator('.debt-empty')).toBeVisible();
+  await expect(page.locator('.debt-filter-tools, .hoard-bar')).toHaveCount(0);
+  await expect(page.locator('.add-dragon')).toBeFocused();
   await noOverflow(page);
   await page.locator('.add-dragon').click();
   await expect(page.locator('#new-name')).toBeFocused();
+});
+
+test('First debt switches to the dashboard after saving and keeps the draft on retry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page, { empty: true });
+  const firstDebt = page.getByRole('button', { name: 'บันทึกหนี้ก้อนแรก' });
+  await expect(firstDebt).toBeVisible();
+  expect((await firstDebt.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  await expect(page.locator('.debt-guide li')).toHaveCount(3);
+  await expect(page.locator('#debt-slayer').getByRole('progressbar')).toHaveAttribute('aria-valuemax', '300');
+  await page.locator('#debt-slayer > summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#debt-slayer')).not.toHaveAttribute('open');
+
+  const menu = page.getByRole('button', { name: 'เมนู', exact: true });
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-mm-tab="debt"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-mm-action="profile"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+
+  await firstDebt.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#new-name')).toBeFocused();
+  await page.locator('.debt-add-panel .df-actions .btn-ghost').click();
+  await expect(firstDebt).toBeFocused();
+  await firstDebt.press('Enter');
+
+  const save = page.locator('.debt-add-panel .df-actions .btn-primary');
+  await save.click();
+  await expect(page.locator('#new-balance')).toHaveAttribute('aria-invalid', 'true');
+  await page.locator('.df-type[data-dragon-type="other"]').click();
+  await page.locator('#new-name').fill('TEST หนี้ก้อนแรก');
+  await page.locator('#new-balance').fill('1500');
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    let failFirstSave = true;
+    Storage.prototype.setItem = function (key, value) {
+      if (failFirstSave && key === 'pointy_test_debt_v1') {
+        failFirstSave = false;
+        throw new DOMException('Simulated storage quota', 'QuotaExceededError');
+      }
+      return set.call(this, key, value);
+    };
+  });
+  await save.click();
+  await expect(page.locator('#toast')).toContainText('ยังบันทึกไม่ได้');
+  await expect(page.locator('#new-name')).toHaveValue('TEST หนี้ก้อนแรก');
+  await expect(page.locator('#new-balance')).toHaveValue('1,500');
+  await expect(page.locator('.hoard-bar')).toHaveCount(0);
+  await expect(save).toBeFocused();
+  await save.press('Enter');
+  await expect(page.locator('#debt-lair-title')).toBeFocused();
+  await expect(page.locator('.debt-empty, .debt-add-panel')).toHaveCount(0);
+  await expect(page.locator('.dragon-card .dc-name')).toHaveText('TEST หนี้ก้อนแรก');
+  await page.reload();
+  await expect(page.locator('.dragon-card .dc-name')).toHaveText('TEST หนี้ก้อนแรก');
+
+  await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('pointy_test_debt_v1'));
+    saved.dragons[0].archived = true;
+    localStorage.setItem('pointy_test_debt_v1', JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(page.locator('.debt-empty')).toHaveCount(0);
+  await expect(page.locator('.hoard-bar, .debt-no-results')).toHaveCount(2);
+  await expect(page.locator('.debt-no-results')).toBeVisible();
 });

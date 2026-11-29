@@ -66,10 +66,13 @@ Use this with `SITE_MAP_AND_INTERACTIONS.md` for cross-surface flow context and
 
 ## Direct Invite Link
 
-- A direct party invite link can join immediately.
-- If the visitor is not logged in, route them to login first.
-- After login, continue the join flow for the intended board.
-- This path is separate from Character-ID admin invites.
+- Keep the intended board URL during login. A signed-in nonmember sees the
+  board name and the owner's display name and can ask to join.
+- The owner approves the requested account and its verified Character ID.
+  Repeating a pending request or approval cannot add a second participant.
+- A direct Character ID invitation already expresses the owner's consent. The
+  recipient still accepts it in Reminders, and the server saves the response
+  and membership together.
 
 ## Reminder Behavior
 
@@ -97,6 +100,9 @@ Board state:
 - `characterIds`: maps real participants to real Character IDs.
 - `heroClasses`, `heroGenders`, `heroSkins`: portrait metadata.
 - `guestHeroes`: flags board-only guest display keys.
+- `webLedger.members`: Firebase UID membership, including past intervals for
+  members who left. Keep the board-local participant key in expenses and
+  repayments when access changes. Past members only receive their own history.
 
 ## Settlement Canon
 

@@ -36,6 +36,8 @@
     play: '<path d="m7 3 14 9-14 9Z" fill="currentColor" stroke="none"/>',
     scroll: '<path d="M6 3h13a2 2 0 0 1 2 2v2h-4V5a2 2 0 0 0-4 0v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2h6v2a2 2 0 0 0 4 0M6 17V5a2 2 0 0 0-4 0v2h4M8 8h3m-3 3h3m-3 3h3"/>',
     arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
+    plus: '<path d="M12 4v16M4 12h16" stroke-width="2.5"/>',
+    map: '<path d="m2 5 6-2 8 3 6-2v15l-6 2-8-3-6 2Zm6-2v15m8-12v15"/>',
     swords: '<path d="m3 2 4 1 13 14-3 3L3 7Zm18 0-4 1-5 5m-4 4-5 5 3 3 5-5M2 16l6 6m8-20L22 8M16 16l6 6M2 22l3-3m14 0 3 3"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
     more: '<circle cx="12" cy="4" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="20" r="1.6" fill="currentColor"/>',

@@ -10,7 +10,22 @@
 
   function init() {
     if (!window.firebase) return null;
-    if (!firebase.apps.length) firebase.initializeApp(CONFIG);
+    const loopback = location.hostname === '127.0.0.1';
+    const localStorageScope = loopback ? window.sessionStorage : null;
+    if (localStorageScope && location.search && new URLSearchParams(location.search).get('ledger-emulator') === '1') {
+      localStorageScope.setItem('coin-quest-ledger-emulator', '1');
+    }
+    const local = localStorageScope?.getItem('coin-quest-ledger-emulator') === '1';
+    if (local && firebase.apps.length && firebase.app().options.projectId !== 'demo-coin-quest') {
+      throw new Error('The Party Ledger emulator requires the demo Firebase project.');
+    }
+    if (!firebase.apps.length) {
+      firebase.initializeApp(local ? { apiKey: 'demo-key', authDomain: 'demo-coin-quest.firebaseapp.com', projectId: 'demo-coin-quest' } : CONFIG);
+      if (local) {
+        firebase.auth?.().useEmulator('http://127.0.0.1:19098', { disableWarnings: true });
+        firebase.firestore?.().useEmulator('127.0.0.1', 18088);
+      }
+    }
     return firebase;
   }
 
@@ -38,5 +53,21 @@
     return refOrQuery.get({ source: 'server' });
   }
 
-  window.PointyFirebase = { config: CONFIG, init, auth, firestore, serverTimestamp, freshGet };
+  async function partyLedger(action, values = {}) {
+    const user = auth()?.currentUser;
+    if (!user) throw new Error('auth-required');
+    const token = await user.getIdToken();
+    const response = await fetch('/api/party-ledger', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...values, action })
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || auth()?.currentUser?.uid !== user.uid) {
+      throw new Error(data?.error || 'ledger-unavailable');
+    }
+    return data;
+  }
+
+  window.PointyFirebase = { config: CONFIG, init, auth, firestore, serverTimestamp, freshGet, partyLedger };
 })();

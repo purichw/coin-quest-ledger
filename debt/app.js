@@ -63,7 +63,7 @@ let SETTINGS = loadSettings();
 let STRIKE_OPEN = '';
 let EDIT_OPEN = '';
 const DRAGON_DETAILS = new Set();
-const DEBT_PANELS = { finance: innerWidth >= 600, slayer: innerWidth >= 600, strategy: false, manage: false };
+const DEBT_PANELS = { finance: innerWidth >= 600, slayer: innerWidth >= 600, firstSlayer: true, strategy: false, manage: false };
 let DEBT_FILTER = 'all';
 let DEBT_QUERY = '';
 let DEBT_SORT = 'added';
@@ -781,7 +781,7 @@ function renderLogRow(d, row) {
 function renderLair() {
   const filters = [['all', debtCopy('ทั้งหมด', 'All')], ['active', debtCopy('กำลังสู้', 'Active')], ['due', debtCopy('ใกล้ครบกำหนด', 'Due soon')], ['paid', debtCopy('ชำระครบ', 'Paid')], ['archived', debtCopy('เก็บเข้าคลัง', 'Archived')]];
   return `<section class="panel lair-panel">
-    <div class="panel-head"><h2 class="panel-title">${debtIcon('castle')} ${debtCopy('มังกรของฉัน', 'My dragons')} (${S.dragons.filter(d => !d.archived).length})</h2><button class="debt-view-all" onclick="resetDebtFilters()">${debtCopy('ดูทั้งหมด', 'View all')} ${debtIcon('arrow')}</button></div>
+    <div class="panel-head"><h2 class="panel-title" id="debt-lair-title" tabindex="-1">${debtIcon('castle')} ${debtCopy('มังกรของฉัน', 'My dragons')} (${S.dragons.filter(d => !d.archived).length})</h2><button class="debt-view-all" onclick="resetDebtFilters()">${debtCopy('ดูทั้งหมด', 'View all')} ${debtIcon('arrow')}</button></div>
     <details class="debt-filter-tools" ${DEBT_FILTER !== 'all' || DEBT_QUERY ? 'open' : ''}><summary>${debtCopy('ค้นหาและกรองมังกร', 'Search and filter dragons')}${debtIcon('chevron')}</summary><div class="debt-toolbar"><div class="debt-filters" aria-label="${debtCopy('สถานะหนี้', 'Debt status')}">${filters.map(([key, label]) => `<button type="button" data-debt-filter="${key}" aria-pressed="${DEBT_FILTER === key}" onclick="setDebtFilter('${key}')">${label} (${S.dragons.filter(d => matchesDebtFilter(d, key)).length})</button>`).join('')}</div><label class="debt-search"><span class="debt-sr">${debtCopy('ค้นหามังกร', 'Search dragons')}</span><input id="debt-query" type="search" placeholder="${debtCopy('ค้นหามังกร...', 'Search dragons...')}" value="${h(DEBT_QUERY)}" oninput="DEBT_QUERY=this.value;applyDebtFilters()"></label><label class="debt-sort"><span class="debt-sr">${debtCopy('เรียงลำดับ', 'Sort by')}</span><select id="debt-sort" onchange="DEBT_SORT=this.value;applyDebtFilters()">${[['added', debtCopy('วันที่เพิ่ม', 'Date added')], ['balance', debtCopy('ยอดหนี้สูงสุด', 'Highest balance')], ['apr', debtCopy('ดอกเบี้ยสูงสุด', 'Highest APR')]].map(([key,label]) => `<option value="${key}" ${DEBT_SORT === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div></details>
     <div class="lair-grid">${S.dragons.map(renderDragonCard).join('')}<div class="empty debt-no-results" hidden><p>${debtCopy('ไม่พบมังกรในรายการนี้', 'No dragons in this list')}</p><button class="btn-ghost sm" onclick="resetDebtFilters()">${debtCopy('ดูมังกรทั้งหมด', 'Show all dragons')}</button></div></div>
   </section>`;
@@ -821,8 +821,8 @@ function toggleDragonDetails(id) {
   if (open) DRAGON_DETAILS.add(id); else DRAGON_DETAILS.delete(id);
   document.querySelectorAll(`[aria-controls="detail-${CSS.escape(id)}"]`).forEach(btn => btn.setAttribute('aria-expanded', String(open)));
 }
-function debtDisclosure(key, title, contents) {
-  return `<details class="debt-disclosure" id="debt-${key}" ${DEBT_PANELS[key] ? 'open' : ''} ontoggle="DEBT_PANELS['${key}']=this.open"><summary>${title}${debtIcon('chevron')}</summary><div class="debt-disclosure-body">${contents}</div></details>`;
+function debtDisclosure(key, title, contents, stateKey = key) {
+  return `<details class="debt-disclosure" id="debt-${key}" ${DEBT_PANELS[stateKey] ? 'open' : ''} ontoggle="DEBT_PANELS['${stateKey}']=this.open"><summary>${title}${debtIcon('chevron')}</summary><div class="debt-disclosure-body">${contents}</div></details>`;
 }
 function openDebtStrategy() {
   const panel = document.getElementById('debt-strategy');
@@ -831,7 +831,7 @@ function openDebtStrategy() {
   panel.querySelector('summary').focus({ preventScroll: true });
 }
 
-function renderSlayerPanel() {
+function renderSlayerPanel(firstRun = false) {
   const linkedHero = accountHero();
   const cls = PointyLogic.normalizeClass(S.slayer.class || 'dragoon');
   const xp = slayerTotalXp();
@@ -840,9 +840,13 @@ function renderSlayerPanel() {
   const base = avatarId(cls, S.slayer.gender);
   const skins = avatarSkins(base);
   const characterLink = S.slayer.characterId ? `<a class="char-id-link" href="${h(profileUrl())}">#${h(S.slayer.characterId)}</a>` : `<span class="settings-sub">${tt('dd_character_hint')}</span>`;
-  const characterActions = linkedHero
-    ? `${characterLink}${S.slayer.characterId ? `<a class="btn-ghost sm" href="${h(profileUrl())}">${tt('dd_open_profile')}</a>` : ''}`
-    : `${characterLink}<button class="btn-ghost sm" onclick="ensureDebtCharacter()">${tt('dd_create_character')}</button>${S.slayer.characterId ? `<a class="btn-ghost sm" href="${h(profileUrl())}">${tt('dd_open_profile')}</a>` : ''}`;
+  const createId = `<button class="btn-ghost sm" onclick="ensureDebtCharacter()">${tt('dd_create_character')}</button>`;
+  const createInEditor = firstRun && !!S.slayer.characterId;
+  const characterActions = `${characterLink}${!linkedHero && !createInEditor ? createId : ''}${S.slayer.characterId ? `<a class="btn-ghost sm" href="${h(profileUrl())}">${tt('dd_open_profile')}</a>` : ''}`;
+  const name = h(S.slayer.name || '');
+  const nameField = firstRun && linkedHero
+    ? `<strong class="slayer-name">${name}</strong>`
+    : `<input id="slayer-name" class="slayer-name" aria-label="${debtCopy('ชื่อนักล่ามังกร', 'Dragon hunter name')}" value="${name}" ${linkedHero ? 'readonly' : "oninput=\"updateSlayerField('name',this.value)\""}>`;
   const classControls = linkedHero
     ? `<div class="field-input account-hero-lock">${CLASSES[cls].glyph} ${h(classLabel(cls))}</div>
       <div class="gender-toggle locked"><button class="${S.slayer.gender !== 'female' ? 'on' : ''}" disabled>♂</button><button class="${S.slayer.gender === 'female' ? 'on' : ''}" disabled>♀</button></div>`
@@ -851,14 +855,14 @@ function renderSlayerPanel() {
   return `<section class="panel slayer-panel">
     <div class="panel-head"><h2 class="panel-title">🗡️ ${tt('dd_slayer')}</h2></div>
     <div class="slayer-body">${renderSlayerPortrait()}<div class="slayer-info">
-      <input id="slayer-name" class="slayer-name" value="${h(S.slayer.name || '')}" ${linkedHero ? 'readonly aria-readonly="true"' : "oninput=\"updateSlayerField('name',this.value)\""}>
-      <div class="slayer-rank">${reward.glyph} ${h(reward.title?.[LANG] || reward.title?.th || '')} · ${h(classLabel(cls))}</div>
+      ${nameField}
+      <div class="slayer-rank">${firstRun ? '' : reward.glyph + ' '}${h(reward.title?.[LANG] || reward.title?.th || '')} · ${h(classLabel(cls))}</div>
       <div class="char-row">${characterActions}</div>
-      <div class="bar-row"><span class="bar-lab">${t('xp')}</span><div class="bar"><span class="bar-fill" style="display:block;width:${level.pct}%"></span></div><span class="bar-val">${level.into}/${level.need}</span></div>
+      <div class="bar-row"><span class="bar-lab">${t('xp')}</span><div class="bar" role="progressbar" aria-label="${t('xp')}" aria-valuenow="${level.into}" aria-valuemax="${level.need}"><span class="bar-fill" style="display:block;width:${level.pct}%"></span></div><span class="bar-val">${level.into}/${level.need}</span></div>
     </div></div>
     ${linkedHero ? '' : `<details class="slayer-edit-controls"><summary>${debtCopy('ปรับแต่งนักล่ามังกร', 'Customize your slayer')}</summary><div class="class-row">${classControls}</div>`}
     ${!linkedHero && skins.length > 1 ? `<select class="field-input" style="margin-top:8px" onchange="updateSlayerField('skin',this.value)">${skins.map(sk => `<option value="${h(sk.id)}" ${S.slayer.skin === sk.id ? 'selected' : ''}>${h(sk[LANG] || sk.th || sk.en)}</option>`).join('')}</select>` : ''}
-    ${linkedHero ? '' : `<div class="slayer-editor"><input id="slayer-character-id" class="field-input" aria-label="${h(tt('dd_character'))}" inputmode="numeric" maxlength="4" placeholder="${tt('dd_character')}" value="${h(S.slayer.characterId || '')}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,4)"><button class="btn-primary sm" onclick="linkDebtCharacter()">${tt('dd_character')}</button></div></details>`}
+    ${linkedHero ? '' : `<div class="slayer-editor"><input id="slayer-character-id" class="field-input" aria-label="${h(tt('dd_character'))}" inputmode="numeric" maxlength="4" placeholder="${tt('dd_character')}" value="${h(S.slayer.characterId || '')}" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,4)"><button class="btn-primary sm" onclick="linkDebtCharacter()">${tt('dd_character')}</button></div>${createInEditor ? createId : ''}</details>`}
   </section>`;
 }
 
@@ -915,6 +919,65 @@ function renderRecordPanel() {
   </section>`;
 }
 
+function renderDebtSettingsButton() {
+  const label = debtCopy('ตั้งค่าเกม', 'Game settings');
+  return `<button type="button" class="btn-ghost debt-settings" aria-label="${label}" onclick="openSettings()">${debtIcon('settings')}<span>${label}</span></button>`;
+}
+
+function renderDebtFirstRun(addPanel) {
+  const steps = [
+    ['scroll', debtCopy('บันทึกหนี้', 'Record a debt'), debtCopy('ใส่ยอดและรายละเอียด', 'Enter the amount and details')],
+    ['calendar', debtCopy('ดูแผนชำระ', 'See your plan'), debtCopy('ตรวจสอบประมาณการ', 'Review the payment estimate')],
+    ['progress', debtCopy('ติดตามผล', 'Track progress'), debtCopy('บันทึกยอดที่ชำระแล้ว', 'Log the payments you make')]
+  ];
+  return `<div class="debt-first-run">
+    <div class="debt-first-run-head">
+      <h2><img src="/assets/debt-reference/dragon-insignia.webp" width="40" height="40" alt="">${debtCopy('มังกรของฉัน', 'My dragons')}</h2>
+      ${renderDebtSettingsButton()}
+    </div>
+    ${addPanel || `<section class="debt-empty" aria-labelledby="debt-empty-title">
+      <div class="debt-empty-artwork">
+        <img class="debt-empty-art" src="/assets/debt-reference/first-debt-ledger.webp" width="864" height="648" alt="">
+      </div>
+      <div class="debt-empty-copy">
+        <h3 id="debt-empty-title">${debtCopy('ยังไม่มีมังกรหนี้ในบันทึก', 'No debt dragons yet')}</h3>
+        <p><span>${debtCopy('บันทึกหนี้ที่คุณมี เพื่อดูยอดคงเหลือ', 'Record a debt to see your balance')}</span>
+        <span>${debtCopy('และติดตามการชำระในที่เดียว', 'and track payments in one place.')}</span></p>
+        <button type="button" class="btn-primary add-dragon" onclick="openAddDragon()">${debtIcon('plus')}${debtCopy('บันทึกหนี้ก้อนแรก', 'Record your first debt')}</button>
+        <small>${debtCopy('เริ่มจากหนี้เพียงรายการเดียวก็ได้', 'You can start with just one debt.')}</small>
+      </div>
+    </section>`}
+    <div class="debt-first-run-support">
+      <section class="debt-guide" aria-labelledby="debt-guide-title">
+        <h3 id="debt-guide-title">${debtIcon('map')}${debtCopy('เริ่มได้ใน 3 ขั้นตอน', 'Get started in 3 steps')}</h3>
+        <ol class="debt-guide-steps" role="list">${steps.map(([art, title, description], index) => `<li>
+          <img src="/assets/debt-reference/guide-${art}.webp" width="96" height="96" alt="">
+          <span class="debt-guide-number" aria-hidden="true">${index + 1}</span>
+          <strong>${title}</strong><p>${description}</p>
+        </li>`).join('')}</ol>
+      </section>
+      ${debtDisclosure('slayer', `${debtIcon('swords')} ${tt('dd_slayer')}`, renderSlayerPanel(true), 'firstSlayer')}
+    </div>
+  </div>`;
+}
+
+function renderDebtDashboard(addPanel) {
+  const live = aliveDragons();
+  const totalDebt = live.reduce((sum, d) => sum + Number(d.balance || 0), 0);
+  const sim = PointyLogic.simulateLair(S.dragons, SETTINGS.strategy, 0);
+  const completeForecast = !sim.never && !sim.excluded;
+  const monthly = live.reduce((sum, d) => sum + (d.payMode === 'adhoc' ? 0 : Number(d.payment || 0)), 0);
+  const stat = (icon, value, label) => `<div class="hoard-stat"><span class="hs-icon">${icon}</span><strong class="hs-val">${value}</strong><span class="hs-lab">${label}</span></div>`;
+  return `<div class="hoard-bar">${stat('🐉', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat(debtIcon('trophy'), live.length, debtCopy('มังกรที่ยังอยู่', 'Active dragons'))}${stat('📜', S.dragons.filter(d => d.slain).length, tt('dd_slain_count'))}${stat(debtIcon('shield'), completeForecast ? sim.months : '—', `${tt('dd_free_in')} · ${tt('dd_months')}`)}</div>
+    ${ACCRUAL_NOTE ? `<div class="accrual-note">🔥 ${tt(ACCRUAL_NOTE.days ? 'dd_accrued_days' : 'dd_accrued', { n: ACCRUAL_NOTE.n, amt: money(ACCRUAL_NOTE.added) })}</div>` : ''}
+    <div class="debt-actions"><button type="button" class="btn-primary add-dragon" onclick="openAddDragon()"><span aria-hidden="true">＋</span>${debtCopy('เพิ่มมังกรหนี้', 'Add a debt dragon')}</button><button class="btn-ghost debt-strategy-button" onclick="openDebtStrategy()">${debtIcon('swords')} ${debtCopy('กลยุทธ์และจำลอง', 'Strategy & simulation')}</button>${renderDebtSettingsButton()}</div>
+    ${addPanel}
+    ${renderLair()}
+    <div class="debt-support">${debtDisclosure('finance', `${debtIcon('scroll')} ${debtCopy('ภาพรวมการเงิน', 'Financial overview')}`, `<div class="finance-stats">${stat('', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat('', completeForecast ? money(sim.interest) : '—', tt('dd_interest_ahead'))}${stat('', money(monthly), debtCopy('ยอดจ่ายต่อเดือน', 'Monthly payments'))}${stat('', completeForecast ? `${sim.months} ${tt('dd_months')}` : '—', `${tt('dd_debt_free_by')} ${completeForecast ? debtFreeLabel(sim.months) : '—'}`)}</div>${renderRecordPanel()}`)}${debtDisclosure('slayer', `${debtIcon('swords')} ${tt('dd_slayer')}`, renderSlayerPanel())}</div>
+    ${debtDisclosure('strategy', `${debtIcon('swords')} ${debtCopy('กลยุทธ์และจำลองการจ่าย', 'Strategy & payment simulator')}`, `<div class="debt-strategy-grid">${renderTacticsPanel()}<div id="forecast-slot">${renderForecastPanel()}</div></div>`)}
+    ${debtDisclosure('manage', `${debtIcon('settings')} ${debtCopy('จัดการถ้ำมังกร', 'Manage your lair')}`, `<div class="lair-actions">${live.length ? `<button class="end-month" title="${h(tt('dd_end_month_sub'))}" onclick="endMonth()">🔥 ${tt('dd_end_month')}</button>` : ''}<button class="btn-ghost sm dc-remove" onclick="clearLair()">${tt('dd_clear_lair')}</button></div><p class="settings-sub">${tt('dd_end_month_sub')}</p>`)}`;
+}
+
 function renderAll(shouldSave = true) {
   const filterToolsOpen = document.querySelector('.debt-filter-tools')?.open;
   // Retain input through language/theme changes, cloud refreshes and battle effects.
@@ -929,28 +992,32 @@ function renderAll(shouldSave = true) {
   applySettings();
   translatePage();
   document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.toggle('lang-active', btn.dataset.lang === LANG));
-  const live = aliveDragons();
-  const totalDebt = live.reduce((sum, d) => sum + Number(d.balance || 0), 0);
-  const sim = PointyLogic.simulateLair(S.dragons, SETTINGS.strategy, 0);
-  const completeForecast = !sim.never && !sim.excluded;
-  const monthly = live.reduce((sum, d) => sum + (d.payMode === 'adhoc' ? 0 : Number(d.payment || 0)), 0);
-  const stat = (icon, value, label) => `<div class="hoard-stat"><span class="hs-icon">${icon}</span><strong class="hs-val">${value}</strong><span class="hs-lab">${label}</span></div>`;
+  const firstRun = S.dragons.length === 0;
+  document.body.toggleAttribute('data-debt-empty', firstRun);
+  if (firstRun) {
+    DEBT_FILTER = 'all';
+    DEBT_QUERY = '';
+    DEBT_SORT = 'added';
+  }
+  const addPanel = ADD_OPEN ? `<section class="panel debt-add-panel" aria-label="${h(tt('dd_new'))}"><h2 class="panel-title">${tt('dd_new')}</h2>${renderDragonForm(ADD_FORM_DRAFT, 'add')}</section>` : '';
   document.getElementById('app').innerHTML = `<section class="debt-hero">
-    <div class="debt-hero-heading"><span class="banner-crest" aria-hidden="true">🐉</span><div><h1 class="banner-title" aria-label="${h(tt('dd_title'))}">Debt Dragon</h1><p class="banner-sub">${debtCopy('ปราบมังกรทีละก้อน เพื่ออิสรภาพทางการเงินของคุณ', 'Face your debts. One step closer to freedom.')}</p></div></div>
+    <div class="debt-hero-heading">
+      ${firstRun ? `<img class="banner-crest debt-banner-crest" src="/assets/debt-reference/banner-crest.webp" width="64" height="64" alt="">` : '<span class="banner-crest" aria-hidden="true">🐉</span>'}
+      <div>
+        <h1 class="banner-title" aria-label="${h(tt('dd_title'))}">Debt Dragon</h1>
+        <p class="banner-sub">${debtCopy('ปราบมังกรทีละก้อน', 'Face your debts.')} <span>${debtCopy('เพื่ออิสรภาพทางการเงินของคุณ', 'One step closer to freedom.')}</span></p>
+      </div>
+    </div>
     <p class="debt-hero-note">${debtIcon('shield')}<span>${debtCopy('หนี้ไม่ใช่จุดจบ', 'One payment at a time.')}<small>${debtCopy('แต่คือมังกรที่เราเอาชนะได้', 'Every dragon can be defeated.')}</small></span></p>
   </section>
-  <div class="debt-workspace"><div class="hoard-bar">${stat('🐉', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat(debtIcon('trophy'), live.length, debtCopy('มังกรที่ยังอยู่', 'Active dragons'))}${stat('📜', S.dragons.filter(d => d.slain).length, tt('dd_slain_count'))}${stat(debtIcon('shield'), completeForecast ? sim.months : '—', `${tt('dd_free_in')} · ${tt('dd_months')}`)}</div>
-    ${ACCRUAL_NOTE ? `<div class="accrual-note">🔥 ${tt(ACCRUAL_NOTE.days ? 'dd_accrued_days' : 'dd_accrued', { n: ACCRUAL_NOTE.n, amt: money(ACCRUAL_NOTE.added) })}</div>` : ''}
-    <div class="debt-actions"><button class="btn-primary add-dragon" onclick="openAddDragon()"><span aria-hidden="true">＋</span>${debtCopy('เพิ่มมังกรหนี้', 'Add a debt dragon')}</button><button class="btn-ghost debt-strategy-button" onclick="openDebtStrategy()">${debtIcon('swords')} ${debtCopy('กลยุทธ์และจำลอง', 'Strategy & simulation')}</button><button class="btn-ghost debt-settings" aria-label="${debtCopy('ตั้งค่าเกม', 'Game settings')}" onclick="openSettings()">${debtIcon('settings')}<span>${debtCopy('ตั้งค่าเกม', 'Game settings')}</span></button></div>
-    ${ADD_OPEN ? `<section class="panel debt-add-panel" aria-label="${h(tt('dd_new'))}"><h2 class="panel-title">${tt('dd_new')}</h2>${renderDragonForm(ADD_FORM_DRAFT, 'add')}</section>` : ''}
-    ${renderLair()}
-    <div class="debt-support">${debtDisclosure('finance', `${debtIcon('scroll')} ${debtCopy('ภาพรวมการเงิน', 'Financial overview')}`, `<div class="finance-stats">${stat('', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat('', completeForecast ? money(sim.interest) : '—', tt('dd_interest_ahead'))}${stat('', money(monthly), debtCopy('ยอดจ่ายต่อเดือน', 'Monthly payments'))}${stat('', completeForecast ? `${sim.months} ${tt('dd_months')}` : '—', `${tt('dd_debt_free_by')} ${completeForecast ? debtFreeLabel(sim.months) : '—'}`)}</div>${renderRecordPanel()}`)}${debtDisclosure('slayer', `${debtIcon('swords')} ${tt('dd_slayer')}`, renderSlayerPanel())}</div>
-    ${debtDisclosure('strategy', `${debtIcon('swords')} ${debtCopy('กลยุทธ์และจำลองการจ่าย', 'Strategy & payment simulator')}`, `<div class="debt-strategy-grid">${renderTacticsPanel()}<div id="forecast-slot">${renderForecastPanel()}</div></div>`)}
-    ${debtDisclosure('manage', `${debtIcon('settings')} ${debtCopy('จัดการถ้ำมังกร', 'Manage your lair')}`, `<div class="lair-actions">${live.length ? `<button class="end-month" title="${h(tt('dd_end_month_sub'))}" onclick="endMonth()">🔥 ${tt('dd_end_month')}</button>` : ''}${S.dragons.length ? `<button class="btn-ghost sm dc-remove" onclick="clearLair()">${tt('dd_clear_lair')}</button>` : ''}</div><p class="settings-sub">${tt('dd_end_month_sub')}</p>`)}
+  <div class="debt-workspace">
+    ${firstRun ? renderDebtFirstRun(addPanel) : renderDebtDashboard(addPanel)}
     <cq-footer></cq-footer>
   </div>${flashToken ? '<div class="debt-flash"></div>' : ''}`;
-  if (filterToolsOpen !== undefined) document.querySelector('.debt-filter-tools').open = filterToolsOpen;
-  applyDebtFilters();
+  if (!firstRun) {
+    if (filterToolsOpen !== undefined) document.querySelector('.debt-filter-tools').open = filterToolsOpen;
+    applyDebtFilters();
+  }
   renderOverlay();
   attachDragonDropHandlers();
   if (shouldSave && saveDebtState()) toast(tt('dd_saved'));
@@ -1037,7 +1104,12 @@ function endMonth() {
 function openEdit(id) { DRAGON_DETAILS.add(id); EDIT_OPEN = id; STRIKE_OPEN = ''; renderAll(false); document.getElementById(`edit-${id}-name`)?.focus(); }
 function cancelEdit() { EDIT_OPEN = ''; EDIT_FORM_DRAFT = {}; renderAll(false); }
 function openAddDragon() { ADD_OPEN = true; ADD_FORM_DRAFT = {}; renderAll(false); document.getElementById('new-name')?.focus(); }
-function closeAddDragon() { ADD_OPEN = false; ADD_FORM_DRAFT = {}; renderAll(false); }
+function closeAddDragon() {
+  ADD_OPEN = false;
+  ADD_FORM_DRAFT = {};
+  renderAll(false);
+  document.querySelector('.add-dragon')?.focus();
+}
 function formPayload(prefix, validate = false) {
   if (validate) {
     const read = (field, rule) => PointyLogic.readField(`${prefix}-${field}`, rule);
@@ -1072,12 +1144,19 @@ function formPayload(prefix, validate = false) {
 function addDragon() {
   let form;
   try { form = formPayload('new', true); } catch (error) { toast(error.message); return; }
+  const firstDragon = S.dragons.length === 0;
   const now = PointyLogic.dateOnlyMs(new Date());
   S.dragons.push({ id: uid(), name: { th: form.name, en: form.name }, ...form, unpaidInterest: 0, log: [], createdAt: now, interestAccruedAt: now, slain: false, slainAt: null });
+  if (!saveDebtState()) {
+    document.querySelector('.debt-add-panel .btn-primary')?.focus();
+    return;
+  }
   ADD_OPEN = false;
   ADD_FORM_DRAFT = {};
   SFX.click();
-  renderAll();
+  renderAll(false);
+  toast(tt('dd_saved'));
+  if (firstDragon) document.getElementById('debt-lair-title')?.focus();
 }
 function saveDragon(id) {
   let form;
@@ -1093,6 +1172,7 @@ function deleteDragon(id) {
   if (!confirm(tt('dd_delete_confirm'))) return;
   S.dragons = S.dragons.filter(d => d.id !== id);
   renderAll();
+  if (!S.dragons.length) document.querySelector('.add-dragon')?.focus();
 }
 function clearLair() {
   if (!S.dragons.length || !confirm(tt('dd_clear_lair_confirm'))) return;
@@ -1115,6 +1195,7 @@ function clearLair() {
   POWER_EXTRA = 0;
   SFX.roar();
   renderAll();
+  if (!S.dragons.length) document.querySelector('.add-dragon')?.focus();
 }
 function setDragonFormType(prefix, type) {
   const hidden = document.getElementById(`${prefix}-type`);

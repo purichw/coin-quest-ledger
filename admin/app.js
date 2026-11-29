@@ -50,15 +50,7 @@ let adminBackendStatus = TEST_MODE
   : { checked: false, adminDeleteConfigured: false, mode: 'unknown' };
 
 function initFirebase() {
-  if (TEST_MODE || firebase.apps.length) return;
-  firebase.initializeApp({
-    apiKey: "AIzaSyBDDC1sJnITQOqyp1qiPGvB1KLuUH1B28o",
-    authDomain: "pointy-personal-toolkit.firebaseapp.com",
-    projectId: "pointy-personal-toolkit",
-    storageBucket: "pointy-personal-toolkit.firebasestorage.app",
-    messagingSenderId: "901775387853",
-    appId: "1:901775387853:web:030f47acc78c71a5548d84"
-  });
+  if (!TEST_MODE) window.PointyFirebase.init();
 }
 function localUserLifecycle() {
   try { return JSON.parse(localStorage.getItem(LOCAL_USER_LIFECYCLE_KEY) || '{}') || {}; } catch (_) { return {}; }
@@ -708,24 +700,19 @@ async function publishDraft() {
   const changes = diffBoards();
   if (!changes.length) { showModal('ไม่มีการเปลี่ยนแปลง', 'Draft เหมือน published version แล้ว', [{ label: 'ปิด' }]); return; }
   confirmAction('Publish changes?', `${changes.length} changes จะถูกเขียนขึ้นฐานข้อมูล`, async () => {
+    const operations = draft.boards.filter(b => !(b.created && b.deleted))
+      .filter(b => b.created || b.deleted || b.urlId !== b.originalId || !b.baseDraftKey || b.baseDraftKey !== PointyLogic.tripContentKey(materializeBoard(b)))
+      .map(b => ({ from: b.originalId, to: b.urlId, created: b.created, deleted: b.deleted, baseline: b.baseContentKey || PointyLogic.tripContentKey(b.data), data: materializeBoard(b) }));
     if (TEST_MODE) {
-      draft.boards.forEach(b => {
-        if (b.deleted) {
-          sessionStorage.removeItem('pointy_test_trip_' + b.originalId);
-          return;
-        }
-        const data = materializeBoard(b);
-        if (b.originalId !== b.urlId) sessionStorage.removeItem('pointy_test_trip_' + b.originalId);
-        sessionStorage.setItem('pointy_test_trip_' + b.urlId, JSON.stringify(data));
-      });
+      for (const op of operations) {
+        if (!op.created && (op.deleted || op.from !== op.to)) sessionStorage.removeItem('pointy_test_trip_' + op.from);
+        if (!op.deleted) sessionStorage.setItem('pointy_test_trip_' + op.to, JSON.stringify(op.data));
+      }
       const revs = JSON.parse(localStorage.getItem(LOCAL_REVISIONS_KEY) || '[]');
       revs.unshift(revisionDoc(changes));
       localStorage.setItem(LOCAL_REVISIONS_KEY, JSON.stringify(revs.slice(0, 20)));
     } else {
       const db = firebase.firestore();
-      const operations = draft.boards.filter(b => !(b.created && b.deleted))
-        .filter(b => b.created || b.deleted || b.urlId !== b.originalId || !b.baseDraftKey || b.baseDraftKey !== PointyLogic.tripContentKey(materializeBoard(b)))
-        .map(b => ({ from: b.originalId, to: b.urlId, created: b.created, deleted: b.deleted, baseline: b.baseContentKey || PointyLogic.tripContentKey(b.data), data: materializeBoard(b) }));
       await window.CoinQuestAdminUtils.publishBoards({ db, operations, revisionId: uid(), revision: revisionDoc(changes) });
     }
     localStorage.removeItem(DRAFT_KEY);
@@ -1351,7 +1338,35 @@ function renderSupportTools() {
       ${card('📤 Export data', '<p>Download the currently loaded board or user data as JSON, excluding authentication secrets.</p><button class="btn btn-gold" onclick="showExportModal()">Export JSON</button>')}
       ${card('👤 Users', '<p>Inspect account profiles, board links and account lifecycle.</p><button class="btn btn-ghost" onclick="selectTab(\'users\')">View users</button>')}
       ${card('🗂️ Boards', '<p>Review boards and publish verified draft changes.</p><button class="btn btn-ghost" onclick="selectTab(\'boards\')">View boards</button>')}
+      ${card('Board ownership requests', '<p>Help a current member take over a board when its owner cannot be reached.</p><button class="btn btn-ghost" onclick="showBoardOwnershipRequests()">Review requests</button>')}
     </div>`;
+}
+async function showBoardOwnershipRequests() {
+  const close = '<button class="btn btn-ghost" onclick="closePortalModal()">Close</button>';
+  portalModal('Board ownership requests', '<p role="status">Loading requests…</p>', close);
+  try {
+    const { requests } = TEST_MODE ? { requests: [] } : await window.PointyFirebase.partyLedger('admin-help-list');
+    const rows = requests.map(request => `<section class="field">
+      <h3>${h(request.title)} · ${h(request.boardId)}</h3>
+      <p>${h(request.memberName)} · Current member</p>
+      <p>Current owner · ${h(request.owner)}</p><p>${h(request.reason)}</p>
+      <button type="button" class="btn btn-primary sm" onclick="offerBoardOwnership(${q(request.boardId)},this)">Send ownership offer</button>
+    </section>`).join('');
+    portalModal('Board ownership requests', `${rows || '<p>No requests to review.</p>'}<p id="board-ownership-error" role="alert"></p>`, close);
+  } catch (_) {
+    portalModal('Board ownership requests', '<p role="alert">Could not load requests. Check your administrator session and retry.</p>', close);
+  }
+}
+async function offerBoardOwnership(boardId, button) {
+  if (!confirm('Send an ownership offer after reviewing this request? The member takes over when they accept.')) return;
+  button.disabled = true;
+  try {
+    await window.PointyFirebase.partyLedger('admin-help-approve', { boardId });
+    await showBoardOwnershipRequests();
+  } catch (_) {
+    document.getElementById('board-ownership-error').textContent = 'Could not send the offer. Refresh the requests and try again.';
+    button.disabled = false;
+  }
 }
 function renderPageBody() {
   return tab === 'dashboard' ? renderDashboard() : tab === 'map' ? renderRelationshipMap() : tab === 'admins' ? renderAdmins() : tab === 'users' ? renderUsers() : tab === 'tombstones' ? renderTombstones() : tab === 'audit' ? renderAuditLog() : tab === 'revisions' ? renderRevisions() : tab === 'support' ? renderSupportTools() : renderBoards();

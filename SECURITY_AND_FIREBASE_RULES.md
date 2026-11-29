@@ -39,10 +39,10 @@ Current repository rule shape (verify the Firebase release before claiming live 
 
 | Path | Read | Create/update | Delete | Notes |
 | --- | --- | --- | --- | --- |
-| `trips/{tripId}` | signed-in user | active account or Super Admin | Super Admin | owner/member scoping still requires migration |
+| `trips/{tripId}` | Super Admin or verified legacy party on a single board | Web API for managed data; legacy account writes and Admin archive are scoped by rules | Super Admin | use the API projection for preview, active membership and former-member history |
 | `characters/{characterId}` | anyone | owner UID or Super Admin | Super Admin | update must preserve `ownerUid` |
 | `users/{uid}` | owner UID or Super Admin; list is Super Admin only | owner UID or Super Admin | Super Admin | raw `recoveryCode` writes are blocked |
-| `users/{uid}/boardInvites/{inviteId}` | target owner or Super Admin | any signed-in inviter if `targetOwnerUid == uid` and `status == "pending"` | Super Admin | target owner can update immutable target/trip fields |
+| `users/{uid}/boardInvites/{inviteId}` | target owner or Super Admin | current board owner creates; recipient responds | Super Admin | target identity and trip fields stay fixed while responding |
 | `usernames/{username}` | public `get`; Super Admin `list` | owner UID or Super Admin; deleted reusable tombstone reclaim is constrained | Super Admin | prevents username takeover; new public recovery hashes are blocked |
 | `userIds/{userId}` | public `get`; no `list` | owner UID or Super Admin; deleted reusable tombstone reclaim is constrained | Super Admin | low-detail reservation record for four-digit User ID collision checks |
 | `playerModules/{uid}` | owner UID or Super Admin | owner UID or Super Admin | Super Admin | native-owned Debt/Treasury/Compare state |
@@ -52,9 +52,8 @@ Current repository rule shape (verify the Firebase release before claiming live 
 
 ## Known Security Gaps
 
-- `trips/{tripId}` is no longer anonymous-public in repo rules, but any signed-in
-  user can still read/write boards. Do not claim board/member privacy until
-  owner/member scoped access metadata is migrated and enforced.
+- Board privacy depends on deploying the Web Party Ledger API and these rules
+  together. Test a visitor, member and former member against the same board.
 - Character Profile `private=1` hides values for display only; it is not an
   authorization layer.
 - Player recovery and Admin password reset now run through Vercel Admin SDK API
@@ -137,10 +136,14 @@ Current repository rule shape (verify the Firebase release before claiming live 
   **demo-coin-quest** project. Tests refuse to run without emulator environment
   variables. No production credentials or production records are required.
 
-Remaining boundaries: signed-in board reads and active-account board writes are
-still the documented legacy policy; per-board ACL enforcement needs a migration
-and coordinated link-join/admin-password changes. Existing public legacy hashes
-also need a separately authorized production cleanup. See
+The Web Party Ledger API verifies Firebase ID tokens and active account status.
+The Super Admin fallback additionally verifies the allowlisted email. If a legacy
+board has no verifiable owner, a verified current member can request help from
+the board link. A Super Admin reviews the request and sends an offer, and the
+member becomes the owner when they accept. The API does not derive ownership
+from display names or historical browser hashes. Production rollout must account
+for older clients that query all boards from Firebase.
+Existing public legacy hashes need a separately authorized production cleanup. See
 `docs/backend-audit-2026-10-12.md` for verification and limitations.
 
 Accepted Vercel env:
@@ -179,8 +182,8 @@ After deploy:
 
 ## Hardening Backlog
 
-1. Migrate `trips/{tripId}` access metadata into owner/member/admin scoped
-   enforcement instead of broad signed-in access.
+1. Inventory legacy boards without verifiable owner pointers and prepare a
+   controlled recovery path before production rollout.
 2. Extend the existing Auth/Firestore emulator suite when access contracts change.
 3. Decide whether public character/profile reads should stay public or become
    board/member scoped.

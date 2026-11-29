@@ -336,7 +336,9 @@
 
   function refresh() {
     ensureHeader();
-    document.querySelector('.tb-burger')?.setAttribute('aria-expanded', String(drawerOpen));
+    const burger = document.querySelector('.tb-burger');
+    burger?.setAttribute('aria-label', currentLang() === 'en' ? 'Menu' : 'เมนู');
+    burger?.setAttribute('aria-expanded', String(drawerOpen));
     window.CoinQuestLayout?.refresh();
     document.documentElement.classList.remove('cq-mobile-tab-home', 'cq-mobile-tab-split', 'cq-mobile-tab-debt', 'cq-mobile-tab-compare', 'cq-mobile-tab-treasury', 'cq-mobile-tab-character');
     document.documentElement.classList.add(`cq-mobile-tab-${activeTabId()}`);
@@ -365,6 +367,7 @@
       else if (!event.shiftKey && document.activeElement === els.at(-1)) { event.preventDefault(); els[0].focus(); }
     });
     window.matchMedia('(min-width:601px)').addEventListener('change', event => { if (event.matches) closeDrawer(); });
+    window.matchMedia('(min-width:1200px)').addEventListener('change', event => { if (event.matches && drawerOpen) closeDrawer(); });
     window.addEventListener('popstate', refresh);
   }
 

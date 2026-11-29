@@ -29,6 +29,10 @@ if (!tripId) {
 }
 if (!TEST_MODE && INITIAL_TRIP_ID) localStorage.setItem(LAST_TRIP_KEY, tripId);
 let tripRef = tripRefFor(tripId);
+let ledgerView = null;
+let ledgerBusy = false;
+let ledgerExpenseEdit = null;
+const ledgerReviewed = new Set();
 function waitForTripAuth() {
   if (TEST_MODE) return Promise.resolve(null);
   const auth = firebase.auth();
@@ -46,35 +50,41 @@ function waitForTripAuth() {
     setTimeout(() => finish(auth.currentUser || null), 2500);
   });
 }
-const tripReadBaselines = new Map();
 let tripWriteQueue = Promise.resolve();
 const TripStore = {
   async read() {
+    if (TEST_MODE) return freshFirestoreGet(tripRef);
     const user = await waitForTripAuth();
-    if (!TEST_MODE && !user) return { exists: false, data: () => null };
-    const snap = await freshFirestoreGet(tripRef);
-    if (!TEST_MODE) tripReadBaselines.set(tripId, snap.exists ? PointyLogic.tripContentKey(snap.data()) : null);
-    return snap;
+    if (!user) {
+      ledgerView = { id: tripId, role: 'signin' };
+      return { exists: false };
+    }
+    const requested = tripId;
+    const { view } = await ledgerCall('read');
+    if (tripId !== requested) return { exists: false };
+    ledgerView = view;
+    return { exists: !!view.board, data: () => view.board };
   },
   async write(state) {
-    const user = await waitForTripAuth();
-    if (!TEST_MODE && !user) throw new Error('auth-required');
-    const ref = tripRef, boardId = tripId;
-    const copy = PointyLogic.cleanFirestoreData({ ...state, access: tripAccessMetadata(state) });
-    if (TEST_MODE) return ref.set({ ...copy, updatedAt: Date.now() });
+    if (TEST_MODE) {
+      const copy = PointyLogic.cleanFirestoreData({ ...state, access: tripAccessMetadata(state) });
+      return tripRef.set({ ...copy, updatedAt: Date.now() });
+    }
+    if (!await waitForTripAuth()) throw new Error('auth-required');
+    const boardId = tripId;
+    const { campaigns, access, admin, settlementRecords, settleXp, expenseTrash, updatedAt, ...copy } = PointyLogic.cleanFirestoreData(state);
+    const reviewed = Array.from(ledgerReviewed);
     const save = async () => {
-      let committed;
-      await firebase.firestore().runTransaction(async transaction => {
-        if (window.PointyFirebase.auth()?.currentUser?.uid !== user.uid) throw new Error('auth-required');
-        const current = await transaction.get(ref);
-        const live = current.exists ? current.data() : {};
-        if (current.exists && tripReadBaselines.get(boardId) !== PointyLogic.tripContentKey(live)) {
-          throw new Error(LANG === 'en' ? 'This board changed on another device. Reload before saving.' : 'บอร์ดถูกแก้ไขจากอีกเครื่อง กรุณาโหลดใหม่ก่อนบันทึก');
-        }
-        committed = { ...live, ...copy };
-        transaction.set(ref, { ...committed, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
-      });
-      tripReadBaselines.set(boardId, PointyLogic.tripContentKey(committed));
+      const creating = ledgerView?.id !== boardId;
+      if (!creating && !ledgerCanView()) throw new Error('member-only');
+      const { view } = creating
+        ? await ledgerCall('create', { title: state.tripName }, boardId)
+        : await ledgerCall('save', { revision: ledgerView.revision, state: copy, confirmedExpenseIds: reviewed }, boardId);
+      if (tripId === boardId) {
+        ledgerView = { ...view, history: creating ? [] : ledgerView?.history };
+        if (creating) S = normalizeState(view.board);
+        reviewed.forEach(key => ledgerReviewed.delete(key));
+      }
     };
     const result = tripWriteQueue.then(save, save);
     tripWriteQueue = result.catch(() => {});
@@ -83,17 +93,7 @@ const TripStore = {
 };
 
 function cloudTripRef(id) {
-  if (!firebase.apps.length) {
-    firebase.initializeApp({
-      apiKey: "AIzaSyBDDC1sJnITQOqyp1qiPGvB1KLuUH1B28o",
-      authDomain: "pointy-personal-toolkit.firebaseapp.com",
-      projectId: "pointy-personal-toolkit",
-      storageBucket: "pointy-personal-toolkit.firebasestorage.app",
-      messagingSenderId: "901775387853",
-      appId: "1:901775387853:web:030f47acc78c71a5548d84"
-    });
-  }
-  return firebase.firestore().collection('trips').doc(id);
+  return window.PointyFirebase.firestore().collection('trips').doc(id);
 }
 function testTripRef(id) {
   const key = 'pointy_test_trip_' + id;
@@ -242,6 +242,7 @@ function adminSessionKey() { return `pointy_admin_unlocked_${tripId}`; }
 function adminLockKey() { return `pointy_admin_locked_${tripId}`; }
 function ownerSessionKey(id = tripId) { return `pointy_admin_owner_${id}`; }
 function hasCreatorAdmin() {
+  if (!TEST_MODE) return ledgerView?.role === 'owner';
   // Account ownership also works across native/web clients without a browser token.
   const user = !TEST_MODE && window.PointyFirebase?.auth?.()?.currentUser;
   if (user && Array.isArray(S.access?.ownerUids) && S.access.ownerUids.includes(user.uid)) return true;
@@ -251,6 +252,7 @@ function hasCreatorAdmin() {
 }
 function isAdminConfigured() { return !!(S.admin?.passwordHash || S.admin?.ownerHash); }
 function isAdminUnlocked() {
+  if (!TEST_MODE) return ledgerView?.role === 'owner';
   if (!isAdminConfigured()) return true;
   if (sessionStorage.getItem(adminLockKey()) === '1') return false;
   return sessionStorage.getItem(adminSessionKey()) === '1' || hasCreatorAdmin();
@@ -273,6 +275,7 @@ function characterProfileLink(id) {
   return url.pathname + url.search;
 }
 async function tripExists(id) {
+  if (!TEST_MODE) return (await ledgerCall('exists', {}, id)).exists;
   const snap = await freshFirestoreGet(tripRefFor(id));
   return !!snap.exists;
 }
@@ -537,6 +540,7 @@ function ensureAccountHero() {
   return changed;
 }
 function ensureAllCharacterIds() {
+  if (!TEST_MODE) return false;
   let changed = false;
   if (ensureAccountHero()) changed = true;
   S.characterIds ||= {};
@@ -820,7 +824,9 @@ function profileSnapshotState() {
   };
 }
 window.PointyTripSnapshot = function() {
-  return _boardLanding ? null : { id: tripId, data: profileSnapshotState() };
+  return _boardLanding || !ledgerCanView() ? null : {
+    id: tripId, data: { ...profileSnapshotState(), tracking: ledgerView?.tracking }
+  };
 };
 function cacheProfileSnapshot() {
   if (window.PointyProfileHub?.updateTripSnapshot) {
@@ -898,9 +904,10 @@ function save() {
 async function saveNow() {
   setSaveStatus('saving', t('status_saving'));
   clearTimeout(_saveTimer);
-  await writeState();
+  return writeState();
 }
 async function writeState() {
+  _saveTimer = null;
   try {
     syncActiveCampaign();
     const savingId = tripId;
@@ -914,10 +921,14 @@ async function writeState() {
     }
     window.dispatchEvent(new CustomEvent('coin-quest-state-changed'));
     setSaveStatus('saved', t('status_saved'));
+    if (!TEST_MODE) renderLedgerAccess();
+    return true;
   } catch (err) {
     console.error('Save failed', err);
     setSaveStatus('error', t('status_save_err'));
-    if (String(err?.message || '').includes('Reload before saving') || String(err?.message || '').includes('โหลดใหม่ก่อนบันทึก')) toast(err.message);
+    if (!TEST_MODE) toast(ledgerMessage(err.message));
+    else if (String(err?.message || '').includes('Reload before saving') || String(err?.message || '').includes('โหลดใหม่ก่อนบันทึก')) toast(err.message);
+    return false;
   }
 }
 function applySettings() {
@@ -931,6 +942,11 @@ async function load() {
   let migrated = false;
   try {
     const snap = await TripStore.read();
+    if (!TEST_MODE && !snap.exists) {
+      _overlay = null;
+      S = freshTripState();
+      return true;
+    }
     if (snap.exists) {
       S = normalizeState(snap.data());
       ensureCampaignState();
@@ -944,7 +960,7 @@ async function load() {
     }
     applySettings();
     setSaveStatus('saved', t('status_saved'));
-    if (migrated) save();
+    if (migrated && TEST_MODE) save();
     else if (snap.exists) {
       // A confirmed read can include repayments made by another party member.
       // Refresh owned character progress without requiring an unrelated edit.
@@ -955,6 +971,12 @@ async function load() {
   } catch (err) {
     console.error('Load failed', err);
     setSaveStatus('error', t('status_load_err'));
+    if (!TEST_MODE) {
+      ledgerView = { id: tripId, role: 'error', error: err.message };
+      S = freshTripState();
+      _overlay = null;
+      return true;
+    }
     return false;
   }
 }
@@ -1128,6 +1150,7 @@ async function confirmNewTrip() {
 }
 function openQuestBoard() { syncActiveCampaign(); _overlay = 'board'; SFX.click(); renderOverlay(); }
 function openCampaign(id) {
+  if (!ledgerCanEdit() || (!TEST_MODE && !hasCreatorAdmin())) return;
   syncActiveCampaign();
   const c = S.campaigns.find(x => x.id === id);
   if (!c) return;
@@ -1161,6 +1184,7 @@ function shareTrip() {
   });
 }
 function startEditTrip() {
+  if (!ledgerCanEdit() || (!TEST_MODE && !hasCreatorAdmin())) return;
   const d = document.getElementById('trip-name-display');
   const i = document.getElementById('trip-name-input');
   i.value = S.tripName;
@@ -1219,6 +1243,7 @@ function addParticipantRecord(rec, { guest = false } = {}) {
   return finalName;
 }
 async function addParticipant() {
+  if (!ledgerCanEdit() || (!TEST_MODE && !hasCreatorAdmin())) return;
   const account = accountHero();
   const idMode = account && _addHeroMode !== 'guest';
   if (idMode) {
@@ -1252,6 +1277,7 @@ async function addParticipant() {
   saveNow(); renderAll();
 }
 async function sendCharacterInvite() {
+  if (!TEST_MODE && !hasCreatorAdmin()) return;
   const account = accountHero();
   const characterId = String(document.getElementById('new-hero-id')?.value || _addHeroCharacterId || '').trim();
   if (!account) return;
@@ -1280,6 +1306,15 @@ async function sendCharacterInvite() {
   }
 }
 function removeParticipant(name) {
+  if (!TEST_MODE) {
+    if (!hasCreatorAdmin()) return;
+    const real = ledgerView.roster.find(m => m.name === name && !m.leftAt);
+    if (real) {
+      if (confirm(ledgerText('removeMemberPrompt'))) ledgerAction('remove-member', { target: real.uid });
+      return;
+    }
+    if (!ledgerCanEdit()) return;
+  }
   const account = accountHero();
   if (account && String(S.characterIds?.[name] || '') === account.id) {
     toast(t('err_remove_account_hero'));
@@ -1520,9 +1555,11 @@ function renderParty() {
     const rankTitle = reward.title[LANG] || reward.title.th;
     const frameClass = reward.frame === 'legend' ? 'legend' : reward.frame === 'gold' ? 'gold' : '';
     const isGuestHero = !!S.guestHeroes?.[hero.name];
-    const heroId = isGuestHero ? '' : ensureCharacterId(hero.name);
+    const heroId = isGuestHero ? '' : TEST_MODE ? ensureCharacterId(hero.name) : S.characterIds[hero.name];
+    const former = !TEST_MODE && ledgerView.roster.some(m => m.name === hero.name && m.leftAt);
+    const remove = isAdminUnlocked() && S.participants.length > 1 && (TEST_MODE || !former && hero.name !== ledgerView.person);
     return `<div class="hero-card ${status.kind}" style="--cc-top:${c.top};--cc-bot:${c.bot};--cc-ring:${c.ring};--frame:${S.settings.stats && reward.frame === 'bronze' ? '#c08a4a' : S.settings.stats && reward.frame === 'silver' ? '#b6c0cf' : S.settings.stats && (reward.frame === 'gold' || reward.frame === 'legend') ? 'var(--gold)' : 'var(--border)'}">
-      ${isAdminUnlocked() && S.participants.length > 1 ? `<button type="button" class="hero-remove" aria-label="${h(boardText('removeMember'))}: ${h(hero.name)}" onclick="removeParticipant(${q(hero.name)})">×</button>` : ''}
+      ${remove ? `<button type="button" class="hero-remove" aria-label="${h(boardText('removeMember'))}: ${h(hero.name)}" onclick="removeParticipant(${q(hero.name)})">×</button>` : ''}
       <div class="portrait ${S.settings.stats ? frameClass : ''}" style="--avatar-bg:${avatarBg(hero.cls)}">
         ${heroPortraitImg(hero.name, hero.cls, genderOf(hero.name))}
         <span class="class-badge" title="${h(cls[LANG] || cls.th)}">${cls.glyph}</span>
@@ -1534,7 +1571,7 @@ function renderParty() {
           <strong>${t('level_up')}</strong><div class="rank-pill rank-${reward.frame}">${reward.glyph} ${h(rankTitle)}</div>
         </div>` : ''}
       </div>
-      <div class="hero-name">${h(hero.name)}${isGuestHero ? `<span class="char-id">${h(t('guest_badge'))}</span>` : `<a class="char-id" href="${h(characterProfileLink(heroId))}" title="Character Profile">#${h(heroId)}</a>`}</div>
+      <div class="hero-name">${h(hero.name)}${former ? `<span class="char-id">${ledgerText('personLeft')}</span>` : isGuestHero ? `<span class="char-id">${h(t('guest_badge'))}</span>` : heroId ? `<a class="char-id" href="${h(characterProfileLink(heroId))}" title="Character Profile">#${h(heroId)}</a>` : ''}</div>
       <div class="hero-class-row">
         <span class="hero-class">${h(cls[LANG] || cls.th)}</span>
         ${S.settings.stats ? `<span class="rank-pill rank-${reward.frame}">${reward.glyph} ${h(rankTitle)}</span>` : ''}
@@ -1580,7 +1617,7 @@ function renderParty() {
       <button type="button" id="confirm-hero-btn" class="btn-primary sm" onclick="requestHeroConfirmation()" ${idAddMode ? (/^\d{4}$/.test(_addHeroCharacterId) ? '' : 'disabled') : (_addHeroName.trim() && _addHeroClass && _addHeroGender ? '' : 'disabled')}>${t(idAddMode ? 'invite_hero' : 'confirm_hero')}</button>
     </div>
   </div>` : `<button type="button" class="add-hero" onclick="openAddHero()"><span>＋</span><span>${t('add_hero')}</span></button>`;
-  grid.innerHTML = cards + add + heroPickerModal() + heroConfirmationModal();
+  grid.innerHTML = cards + (TEST_MODE || ledgerCanEdit() && hasCreatorAdmin() ? add + heroPickerModal() + heroConfirmationModal() : '');
 }
 function editBudget(name) {
   const id = 'budget-' + hashOf(name);
@@ -1603,6 +1640,7 @@ function setSplitMode(mode) {
   SFX.click(); renderEntry();
 }
 function setPayerMode(mode) {
+  if (!TEST_MODE && !hasCreatorAdmin()) return;
   captureEntryDraft();
   _payerMode = mode === 'multi' ? 'multi' : 'one';
   if (_payerMode === 'multi' && !Object.values(_payerAmounts).some(v => numInput(v) > 0)) {
@@ -1735,7 +1773,9 @@ function toggleShare(name) {
   if (cb) { cb.checked = !cb.checked; updateSplitInfo(); renderShareChips(); if (_splitMode !== 'equal') renderEntry(); }
 }
 function selectAllShares() {
-  const boxes = Array.from(document.querySelectorAll('.share-cb'));
+  const available = new Set(ledgerActiveParticipants());
+  const boxes = Array.from(document.querySelectorAll('.share-cb'))
+    .filter(box => available.has(box.value));
   const all = boxes.every(cb => cb.checked);
   boxes.forEach(cb => cb.checked = !all);
   updateSplitInfo(); renderShareChips(); if (_splitMode !== 'equal') renderEntry();
@@ -1770,8 +1810,9 @@ function renderShareChips() {
     `<button type="button" class="chip-all" data-entry-action="select-all-shares">${active.length === S.participants.length ? '✕' : '✓'} ${t('everyone')}</button>`;
 }
 function renderEntry() {
-  document.getElementById('entry-section').style.display = S.participants.length ? '' : 'none';
-  if (!S.participants.length) return;
+  const available = ledgerCanEdit() && (TEST_MODE || ledgerView.person || hasCreatorAdmin()) && S.participants.length > 0;
+  document.getElementById('entry-section').style.display = available ? '' : 'none';
+  if (!available) return;
   const mode = S.settings.entry || 'form';
   document.getElementById('entry-form-btn').classList.toggle('on', mode === 'form');
   document.getElementById('entry-quick-btn').classList.toggle('on', mode === 'quick');
@@ -1783,8 +1824,9 @@ function renderEntry() {
   const prevAmt = _splitMode === 'items' ? (lootTotal() ? fmtInput(lootTotal()) : '') : (resetDraft ? '' : (document.getElementById('exp-amount')?.value || ''));
   const prevDate = resetDraft ? '' : (document.getElementById('exp-date')?.value || _expenseDate || '');
   const prevIcon = questIconId(resetDraft ? QUEST_ICONS[0] : (document.getElementById('exp-icon-value')?.value || QUEST_ICONS[0]));
-  const prevPayer = resetDraft ? S.participants[0] : (document.getElementById('exp-payer')?.value || S.participants[0]);
-  const split = _splitMode === 'items' || resetDraft || !document.getElementById('hidden-shares') ? S.participants.slice() : sharedBy();
+  const defaultPayer = ledgerView?.person || S.participants[0];
+  const prevPayer = resetDraft ? defaultPayer : (document.getElementById('exp-payer')?.value || defaultPayer);
+  const split = _splitMode === 'items' || resetDraft || !document.getElementById('hidden-shares') ? ledgerActiveParticipants() : sharedBy();
   const hiddenShares = S.participants.map(p => `<input type="checkbox" class="share-cb" value="${h(p)}" ${split.includes(p) ? 'checked' : ''}>`).join('');
   const iconPicker = `<div class="icon-picker ${_iconDropUp ? 'drop-up' : ''}" style="--icon-pop-max:${_iconPickerMax}px"><button class="icon-btn" data-entry-action="toggle-icon-picker" type="button" aria-label="${h(questIconLabel(prevIcon) || t('quest_name'))}">${questIconMarkup(prevIcon, 34)}</button>${_iconOpen ? `<div class="icon-pop labeled">${QUEST_ICONS.map(ic => `<button class="icon-opt ${questIconId(ic) === prevIcon ? 'on' : ''}" data-entry-action="pick-icon" data-icon="${h(ic)}" type="button" title="${h(questIconLabel(ic))}">${questIconMarkup(ic, 18)}<span class="io-lab">${h(questIconLabel(ic))}</span></button>`).join('')}</div>` : ''}</div><input type="hidden" id="exp-icon-value" value="${h(prevIcon)}">`;
   const payerBlock = `<div class="field board-payer">
@@ -1826,6 +1868,17 @@ function renderEntry() {
     ${receiptField}
     <div class="board-entry-actions"><button type="button" class="btn-ghost" data-entry-action="reset-draft">${boardText('reset')}</button><button class="btn-primary big" data-entry-action="add-expense">＋ ${boardText('save')}</button></div>`;
   updateSplitInfo(); if (_splitMode !== 'items') renderShareChips();
+  if (!TEST_MODE && !hasCreatorAdmin()) {
+    const payer = document.getElementById('exp-payer');
+    payer.value = ledgerView.person;
+    payer.disabled = true;
+    document.querySelector('#entry-body [data-payer-mode]')?.remove();
+  }
+  if (ledgerExpenseEdit) {
+    const submit = document.querySelector('#entry-body [data-entry-action="add-expense"]');
+    submit.textContent = ledgerText('saveEdit');
+    submit.insertAdjacentHTML('afterend', ledgerButton('cancel-expense-edit', ledgerText('cancel')));
+  }
 }
 function handleEntryAction(button, event) {
   const action = button.dataset.entryAction;
@@ -1944,7 +1997,8 @@ function bindAppShellEvents() {
     if ((event.target.id === 'exp-desc' || event.target.id === 'exp-amount') && event.key === 'Enter') addExpense();
   });
 }
-function addExpense() {
+async function addExpense() {
+  if (!ledgerCanEdit() || ledgerBusy || document.getElementById('ledger-review')?.open) return;
   try {
   const desc = document.getElementById('exp-desc').value.trim() || t('quest_fallback');
   captureLootItems();
@@ -1964,7 +2018,7 @@ function addExpense() {
   if (_splitMode === 'items') {
     const claimers = [...new Set(cleanItems.flatMap(item => item.claimedBy))];
     const hasUnclaimed = cleanItems.some(item => !item.claimedBy.length);
-    shared = hasUnclaimed ? S.participants.slice() : (claimers.length ? claimers : S.participants.slice());
+    shared = hasUnclaimed || !claimers.length ? [...new Set([...ledgerActiveParticipants(), ...claimers])] : claimers;
   }
   const payers = {};
   if (_payerMode === 'multi') {
@@ -1975,7 +2029,7 @@ function addExpense() {
   const weights = {};
   if (_splitMode !== 'equal') document.querySelectorAll('.weight-value').forEach(el => { weights[el.dataset.name] = PointyLogic.readField(el, { label: 'สัดส่วน', decimals: _splitMode === 'exact' ? 2 : 4, optional: true }); });
   const exp = {
-    id: Date.now() + Math.random(), desc, icon, amount,
+    id: ledgerExpenseEdit?.id ?? Date.now() + Math.random(), desc, icon, amount,
     paidBy: _payerMode === 'multi' ? Object.keys(payers)[0] : paidBy,
     payers: _payerMode === 'multi' ? payers : undefined,
     sharedBy: shared,
@@ -1984,6 +2038,34 @@ function addExpense() {
     date: document.getElementById('exp-date')?.value || undefined
   };
   PointyLogic.validateLedgerExpense(exp, S.participants);
+  if (!TEST_MODE) {
+    const edit = ledgerExpenseEdit;
+    const affected = edit ? new Set([...edit.sharedBy, ...exp.sharedBy, ...Object.keys(payerMap(edit)), ...Object.keys(payerMap(exp))]) : null;
+    if (edit && S.settlementRecords.some(record => record.kind === 'repayment' && affected.has(record.from) && affected.has(record.to))
+      && !await reviewLedgerExpense(edit, exp)) return;
+    ledgerBusy = true;
+    const original = S.expenses;
+    if (edit) {
+      ledgerReviewed.add(String(exp.id));
+      S.expenses = original.map(item => String(item.id) === String(exp.id) ? exp : item);
+    } else S.expenses = [...original, exp];
+    try {
+      if (!await saveNow()) {
+        S.expenses = original;
+        ledgerReviewed.delete(String(exp.id));
+        return;
+      }
+      ledgerExpenseEdit = null;
+      _resetEntryDraft = true;
+      await load();
+      renderAll();
+      SFX.coin();
+      toast(edit ? ledgerText('successful') : t('success_added'));
+    } finally {
+      ledgerBusy = false;
+    }
+    return;
+  }
   S.expenses.push(exp);
   _settledTx = [];
   _resetEntryDraft = true;
@@ -1992,6 +2074,7 @@ function addExpense() {
   } catch (error) { toast(error.message); }
 }
 function deleteExpense(id) {
+  if (!ledgerCanEdit() || (!TEST_MODE && !hasCreatorAdmin())) return;
   const removed = S.expenses.filter(e => String(e.id) === String(id));
   S.expenseTrash = [...(S.expenseTrash || []), ...removed];
   S.expenses = S.expenses.filter(e => String(e.id) !== String(id));
@@ -1999,6 +2082,7 @@ function deleteExpense(id) {
   save(); renderAll();
 }
 function confirmClearExpenses() {
+  if (!ledgerCanEdit() || (!TEST_MODE && !hasCreatorAdmin())) return;
   if (!S.expenses.length) return;
   if (confirm(t('confirm_clear_log'))) {
     S.expenseTrash = [...(S.expenseTrash || []), ...S.expenses];
@@ -2023,7 +2107,11 @@ function renderLog(party) {
     const splitMode = e.split?.mode || 'equal';
     const modeKey = { equal:'split_equal', shares:'split_shares', exact:'split_exact', percent:'split_percent', items:'split_items' }[splitMode];
     const dateLabel = e.date ? new Date(e.date).toLocaleDateString(LANG === 'th' ? 'th-TH' : 'en-GB', { day:'numeric', month:'short', year:'2-digit' }) : '';
-    return `<tr class="quest-row"><td>${h(dateLabel || '—')}</td><td><div class="qr-name">${h(e.desc)}</div><span class="qr-mode">${t(modeKey || 'split_equal')}</span>${e.receipt ? `<button type="button" class="receipt-btn" onclick="openReceipt(${q(e.receipt)})"><img class="receipt-mini" src="${e.receipt}" alt="">${t('view_receipt')}</button>` : ''}<details class="board-expense-details"><summary>${LANG === 'en' ? 'Details' : 'รายละเอียด'}</summary><div>${boardText('payer')}: ${payers.map(name => `${h(name)} ${money2(payerMap(e)[name])}`).join(' · ')}</div><div>${boardText('sharers')}: ${parts.map(name => `${h(name)} ${money2(shares[name])}`).join(' · ')}</div><div class="qr-xp">+${PointyLogic.splitFrontedXp(Object.entries(payerMap(e)).reduce((sum, [name, paid]) => sum + Math.max(0, paid - (shares[name] || 0)), 0))} ${t('xp')}</div></details></td><td><div class="board-row-payers">${payers.map(name => `${heroAvatar(name,20)}<span>${h(name)}</span>`).join('')}</div></td><td><div class="board-row-payers" title="${h(parts.join(', '))}">${parts.slice(0,3).map(name => `<span title="${h(name)}">${heroAvatar(name,20)}</span>`).join('')}${parts.length > 3 ? `+${parts.length - 3}` : ''}</div></td><td><div class="qr-amt">${money2(e.amount)}</div></td><td><button class="qr-del" aria-label="${h(boardText('remove') + ' ' + e.desc)}" onclick="deleteExpense(${q(e.id)})">${boardIcon('trash')}</button></td></tr>`;
+    const edit = !TEST_MODE && ledgerCanEdit() && (hasCreatorAdmin() || payers.length === 1 && payers[0] === ledgerView.person)
+      ? ledgerButton('edit-expense', ledgerText('edit'), `data-id="${h(String(e.id))}"`) : '';
+    const remove = TEST_MODE || ledgerCanEdit() && hasCreatorAdmin()
+      ? `<button class="qr-del" aria-label="${h(boardText('remove') + ' ' + e.desc)}" onclick="deleteExpense(${q(e.id)})">${boardIcon('trash')}</button>` : '';
+    return `<tr class="quest-row"><td>${h(dateLabel || '—')}</td><td><div class="qr-name">${h(e.desc)}</div><span class="qr-mode">${t(modeKey || 'split_equal')}</span>${e.receipt ? `<button type="button" class="receipt-btn" onclick="openReceipt(${q(e.receipt)})"><img class="receipt-mini" src="${h(e.receipt)}" alt="">${t('view_receipt')}</button>` : ''}<details class="board-expense-details"><summary>${LANG === 'en' ? 'Details' : 'รายละเอียด'}</summary><div>${boardText('payer')}: ${payers.map(name => `${h(name)} ${money2(payerMap(e)[name])}`).join(' · ')}</div><div>${boardText('sharers')}: ${parts.map(name => `${h(name)} ${money2(shares[name])}`).join(' · ')}</div><div class="qr-xp">+${PointyLogic.splitFrontedXp(Object.entries(payerMap(e)).reduce((sum, [name, paid]) => sum + Math.max(0, paid - (shares[name] || 0)), 0))} ${t('xp')}</div></details></td><td><div class="board-row-payers">${payers.map(name => `${heroAvatar(name,20)}<span>${h(name)}</span>`).join('')}</div></td><td><div class="board-row-payers" title="${h(parts.join(', '))}">${parts.slice(0,3).map(name => `<span title="${h(name)}">${heroAvatar(name,20)}</span>`).join('')}${parts.length > 3 ? `+${parts.length - 3}` : ''}</div></td><td><div class="qr-amt">${money2(e.amount)}</div></td><td><div class="ledger-log-actions">${edit}${remove}</div></td></tr>`;
   }).join('')}</tbody></table></div><div class="log-total"><span>${boardText('total')}</span><strong>${money2(total)}</strong></div>`;
 }
 function setSettleView(view) { S.settings.settleView = view; save(); renderSettlement(computeParty()); }
@@ -2049,8 +2137,19 @@ function savePromptPay(name) {
   save();
   renderOverlay();
 }
-function confirmTributePaid() {
+async function confirmTributePaid() {
   if (!_tributeTx) return;
+  if (!TEST_MODE) {
+    const { from, to, amount: expectedDue } = _tributeTx;
+    if (!ledgerCanMakeRepayment(from, to)) return;
+    try {
+      const amount = PointyLogic.readField('ledger-repayment-amount', { label: ledgerText('repayAmount'), min: .01, max: expectedDue });
+      if (await ledgerRepaymentSubmit('repayment-create', { from, to, amount, expectedDue })) {
+        _overlay = null; _tributeTx = null; renderOverlay();
+      }
+    } catch (error) { toast(error.message); }
+    return;
+  }
   const { key, from, to, amount } = _tributeTx;
   const current = PointyLogic.pendingSettlements(S).find(tx => tx.from === from && tx.to === to);
   if (!current || Math.abs(current.amount - amount) > .005) {
@@ -2067,12 +2166,20 @@ function renderSettlement(party) {
   document.getElementById('settle-map-btn').classList.toggle('on', S.settings.settleView === 'map');
   const el = document.getElementById('settle-body');
   const records = (S.settlementRecords || []).filter(tx => tx && typeof tx === 'object');
-  const history = records.length ? `<details class="board-repayment-history"><summary>${LANG === 'en' ? 'Repayment history' : 'ประวัติการคืนเงิน'} (${records.length})</summary>${records.map(tx => `<div class="board-repayment-row"><span>${h(tx.from)} → ${h(tx.to)}${tx.kind === 'legacy_confirmation' ? `<small> · ${LANG === 'en' ? 'Old confirmation, excluded from balance' : 'การยืนยันรอบเก่า ไม่นำมาหักยอดซ้ำ'}</small>` : ''}</span><strong>${money2(tx.amount)}</strong></div>`).join('')}</details>` : '';
+  const history = records.length ? `<details class="board-repayment-history"><summary>${ledgerText('repayments')} (${records.length})</summary>
+    ${records.map(tx => `<div class="board-repayment-row">
+      <span>${h(tx.from)} → ${h(tx.to)}${tx.kind === 'legacy_confirmation' ? `<small> · ${LANG === 'en' ? 'Old confirmation, excluded from balance' : 'การยืนยันรอบเก่า ไม่นำมาหักยอดซ้ำ'}</small>` : ''}
+      ${tx.confirmedBy?.name ? `<small> · ${h(tx.confirmedBy.name)}${tx.onBehalf ? ` → ${h(tx.onBehalf)}` : ''} · ${h(ledgerDate(tx.confirmedAt))}</small>` : ''}</span>
+      <strong>${money2(tx.amount)}</strong>
+      ${!TEST_MODE && tx.kind === 'repayment' && tx.id && ledgerCanEdit() && ledgerCanMakeRepayment(tx.from, tx.to)
+        ? ledgerButton('edit-repayment', ledgerText('editRepayment'), `data-id="${h(String(tx.id))}"`) : ''}
+    </div>`).join('')}</details>` : '';
   const note = `<p class="board-repayment-note">${LANG === 'en' ? 'Balances include recorded repayments. Editing or deleting an expense keeps money already repaid; overpayments become refunds.' : 'ยอดนี้หักเงินที่คืนแล้ว การแก้หรือลบรายจ่ายจะไม่ล้างประวัติการคืนเงิน หากคืนเกินจะแสดงยอดที่ต้องคืนกลับ'}</p>${history}`;
-  if ((!S.expenses.length && !records.length) || party.length < 2) { el.innerHTML = `<div class="empty">${t('no_quests')}</div>`; return; }
+  const pending = ledgerPendingRepayments();
+  if ((!S.expenses.length && !records.length) || party.length < 2) { el.innerHTML = `<div class="empty">${t('no_quests')}</div>${pending}`; return; }
   const txns = PointyLogic.pendingSettlements(S);
   if (!txns.length) {
-    el.innerHTML = `<div class="settled"><div class="emoji">🛡️✨</div><div class="title">${t('settled_msg')}</div><div class="sub">${t('rest_msg')}</div></div>${note}`;
+    el.innerHTML = `<div class="settled"><div class="emoji">🛡️✨</div><div class="title">${t('settled_msg')}</div><div class="sub">${t('rest_msg')}</div></div>${pending}${note}`;
     return;
   }
   const byName = Object.fromEntries(party.map(p => [p.name, p]));
@@ -2086,7 +2193,7 @@ function renderSettlement(party) {
         <div class="debt-track"><span class="debt-zero"></span>${pos || neg ? `<span class="debt-fill ${pos ? 'pos' : 'neg'}" style="width:${w}%"></span>` : ''}</div>
         <div class="debt-val ${pos ? 'pos' : neg ? 'neg' : ''}">${pos ? '+' + money2(p.bal) : neg ? '−' + money2(-p.bal) : txns.some(tx => tx.from === p.name || tx.to === p.name) ? (LANG === 'en' ? 'Net ฿0' : 'สุทธิ ฿0') : t('even')}</div>
       </div>`;
-    }).join('')}</div>${note}`;
+    }).join('')}</div>${pending}${note}`;
     return;
   }
   el.innerHTML = `<div class="tribute-list">${txns.map(tx => {
@@ -2095,9 +2202,10 @@ function renderSettlement(party) {
       <div class="tr-person">${heroAvatar(tx.from, 38, from?.hp ?? null)}<span>${h(tx.from)}</span></div>
       <span aria-hidden="true">→</span>
       <div class="tr-person">${heroAvatar(tx.to, 38)}<span>${h(tx.to)}</span></div>
-      <div class="board-settle-action"><div class="tr-amt">${money2(tx.amount)}</div><button class="btn-primary sm" onclick="openTribute(${q(tx.from)},${q(tx.to)},${Number(tx.amount) || 0})">${boardText('repay')}</button></div>
+      <div class="board-settle-action"><div class="tr-amt">${money2(tx.amount)}</div>${ledgerCanMakeRepayment(tx.from, tx.to)
+        ? `<button class="btn-primary sm" onclick="openTribute(${q(tx.from)},${q(tx.to)},${Number(tx.amount) || 0})">${TEST_MODE ? boardText('repay') : ledgerText('record')}</button>` : ''}</div>
     </div>`;
-  }).join('')}</div>${note}`;
+  }).join('')}</div>${pending}${note}`;
 }
 function openTemplateModal() { _overlay = 'templates'; SFX.click(); renderOverlay(); }
 function openImportModal() { _overlay = 'import'; SFX.click(); renderOverlay(); }
@@ -2261,11 +2369,11 @@ async function loadOwnedBoards(force = false) {
         })
         .filter(Boolean);
     } else {
-      const snap = await freshFirestoreGet(firebase.firestore().collection('trips').where('admin.ownerHash', '==', hash).limit(30));
-      _ownedBoards = snap.docs.map(doc => {
-        const data = doc.data() || {};
+      const { entries } = await ledgerCall('list');
+      _ownedBoards = entries.filter(entry => entry.role === 'owner').map(entry => {
+        const data = entry.data;
         return {
-          id: doc.id,
+          id: entry.id,
           tripName: data.tripName || t('trip_fallback_name'),
           participants: Array.isArray(data.participants) ? data.participants.length : 0,
           expenses: Array.isArray(data.expenses) ? data.expenses.length : 0,
@@ -2361,7 +2469,7 @@ function renderOverlay() {
   if (_overlay === 'receipt') {
     root.innerHTML = `<div class="picker-overlay" onclick="closeOverlay()"><div onclick="event.stopPropagation()">
       <button class="picker-close" style="position:fixed;right:22px;top:22px" onclick="closeOverlay()">✕</button>
-      <img class="lightbox-img" src="${_receiptView || ''}" alt="${h(t('receipt'))}">
+      <img class="lightbox-img" src="${h(_receiptView || '')}" alt="${h(t('receipt'))}">
     </div></div>`;
     return;
   }
@@ -2382,7 +2490,9 @@ function renderOverlay() {
         <div class="import-actions" style="width:100%"><button class="btn-ghost" onclick="_tributeEdit=true;renderOverlay()">${t('edit_promptpay')}</button></div>
       </div>`}
       <p class="board-repayment-note">${LANG === 'en' ? 'Confirm only after the money has been repaid, by transfer or cash. This app records the payment; it does not transfer money.' : 'ยืนยันเมื่อคืนเงินจริงแล้ว ไม่ว่าจะโอนหรือจ่ายเงินสด แอปใช้บันทึกการคืนเงินและไม่ได้โอนเงินให้'}</p>
-      <button class="btn-primary" onclick="confirmTributePaid()">✓ ${t('confirm_paid')}</button>
+      ${TEST_MODE ? '' : `<label class="ledger-repay-field">${ledgerText('repayAmount')} <input class="field-input"
+        id="ledger-repayment-amount" type="number" inputmode="decimal" step="0.01" min="0.01" max="${Number(_tributeTx.amount)}" value="${Number(_tributeTx.amount)}"></label>`}
+      <button class="btn-primary" onclick="confirmTributePaid()">✓ ${TEST_MODE ? t('confirm_paid') : ledgerText('record')}</button>
     </div></div>`;
     return;
   }
@@ -2432,6 +2542,8 @@ function renderAll(checkLevels = true) {
     translatePage();
     return;
   }
+  renderLedgerAccess();
+  if (!ledgerCanView()) return;
   document.querySelector('main.page')?.classList.remove('be-page');
   document.querySelector('.settings-fab')?.classList.remove('hidden');
   ensureAllCharacterIds();
@@ -2447,7 +2559,9 @@ function renderAll(checkLevels = true) {
   const outstanding = PointyLogic.pendingSettlements(S).length;
   if (_prevOutstanding !== null && _prevOutstanding > 0 && outstanding === 0 && S.expenses.length) {
     syncActiveCampaign({ completedAt: Date.now() });
-    _overlay = 'victory'; SFX.win(); save();
+    if (TEST_MODE) {
+      _overlay = 'victory'; SFX.win(); save();
+    }
   }
   _prevOutstanding = outstanding;
   renderOverlay();
@@ -2625,6 +2739,7 @@ function loadInitialBoard() {
   return load().then(ok => { if (ok) { renderAll(false); translatePage(); } }).finally(() => releaseEntry?.());
 }
 bindAppShellEvents();
+bindLedgerAccess();
 translatePage();
 if (_boardLanding) {
   renderBoardChoose();

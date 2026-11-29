@@ -218,8 +218,13 @@ Key interactions:
   "Other hero's name" for this path.
 - Pinning is visual only: opening the same board as another member cannot
   reorder its stored participants or invalidate settlement confirmations.
-- Members referenced by expenses, expense trash or repayments cannot be removed;
-  start a new trip to change the party while keeping financial history intact.
+- The owner can remove a member while preserving every financial reference.
+  Members can leave after clearing their own balances. Former members can read
+  the subset of history involving them.
+- End Trip freezes expenses and keeps repayment intake open until each pair is
+  settled. Close Board Now stores an outstanding balance snapshot and pauses
+  reminders. The owner reopens the same board before corrections and chooses
+  when to end the trip or resume paused tracking.
 - Confirmed repayments remain credited after expense edits or deletion. Any
   excess becomes a reverse refund. Cash confirmation works without PromptPay;
   the application records payment and does not initiate a bank transfer.
@@ -278,8 +283,8 @@ Rules:
 - A Character ID invite does not immediately add the target to the board.
 - Pending invites expire after 24 hours.
 - Decline requires confirmation.
-- Direct party invite links may join immediately, but unauthenticated users must
-  be routed through login before joining.
+- A direct link keeps the visitor on the intended board after login. The visitor
+  can see the board name and owner and request approval from the owner.
 
 ### Guest Hero Journey
 
@@ -558,7 +563,7 @@ Permanent delete is the only current backend-only user management path.
 | `usernames/{username}` | Profile Hub, Admin Portal, backend APIs | login resolution, tombstones | signup, login pointer, lifecycle, delete tombstone | public get; no list; new recovery hashes are not written here |
 | `userIds/{userId}` | Profile Hub, native, backend APIs | collision reservation | signup/backfill/reset/delete tombstone | public get; no list; low-detail reservation only |
 | `characters/{id}` | Profile Hub, Character Profile, Trip, Admin | profile pages, invite resolution, board links | character creation, owner pointer updates, backend delete | current active character canon is one per user |
-| `trips/{id}` | Party Ledger, Character Profile, Admin Portal | boards, profile aggregation, Admin boards | Party Ledger saves, Admin publish, invite accept | production reads request server source; signed-in-only rule, owner/member scope pending |
+| `trips/{id}` | Party Ledger, Character Profile, Admin Portal | boards, profile aggregation, Admin boards | Web Party Ledger API, Admin archive, invite accept | API applies owner/member/personal-history access; unrestricted Firestore listing is Super Admin only |
 | `users/{uid}/boardInvites/{id}` | Trip, Profile Hub | target reminders | Character ID invite create, accept/decline status | 24-hour pending lifecycle; reminders reload pending invites from server in production |
 | `adminRevisions/{id}` | Admin Portal | revisions tab | Admin publish | Super Admin only in rules |
 | `adminDeleteRequests/{id}` | backend/API audit | backend tests/ops | backend delete status | not full product audit log |

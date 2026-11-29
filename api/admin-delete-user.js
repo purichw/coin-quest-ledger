@@ -419,10 +419,23 @@ export function detachDeletedAccount(data, target) {
   // Keep its board-local participant as a guest, with every payment/share intact.
   if (data.access) {
     next.access = { ...data.access };
-    for (const field of ['ownerUids', 'memberUids', 'memberCharacterIds']) {
+    for (const field of ['ownerUids', 'memberUids', 'formerUids', 'memberCharacterIds']) {
       if (!Array.isArray(data.access[field])) continue;
       const filtered = data.access[field].filter(value => field === 'memberCharacterIds' ? !ids.has(String(value)) : !uid || value !== uid);
       if (filtered.length !== data.access[field].length) { next.access[field] = filtered; changed = true; }
+    }
+  }
+  if (uid && data.webLedger?.version) {
+    const ledger = data.webLedger;
+    const members = Object.fromEntries(Object.entries(ledger.members || {}).filter(([key]) => key !== uid));
+    const requests = Object.fromEntries(Object.entries(ledger.requests || {}).filter(([key]) => key !== uid));
+    const hasMember = Object.hasOwn(ledger.members || {}, uid);
+    const hasRequest = Object.hasOwn(ledger.requests || {}, uid);
+    if (hasMember || hasRequest || ledger.transfer?.target === uid || ledger.help?.target === uid) {
+      next.webLedger = { ...ledger, members, requests, revision: (Number(ledger.revision) || 0) + 1 };
+      if (ledger.transfer?.target === uid) delete next.webLedger.transfer;
+      if (ledger.help?.target === uid) next.webLedger.help = { ...ledger.help, status: 'resolved' };
+      changed = true;
     }
   }
   if (data.admin && (ids.has(String(data.admin.characterId)) || (uid && [data.admin.uid, data.admin.ownerUid].includes(uid)))) {
@@ -450,7 +463,13 @@ export async function commitOps(db, ops) {
       const cleaned = op.detach ? detachDeletedAccount(latest.data(), op.target) : cleanLegacyTripData(latest.data(), op.target);
       if (!cleaned.changed) return;
       if (!op.detach && isEmptyLegacyScope(cleaned.data)) tx.delete(op.ref);
-      else tx.set(op.ref, { ...cleaned.data, updatedAt: await serverTimestamp() });
+      else {
+        tx.set(op.ref, { ...cleaned.data, updatedAt: await serverTimestamp() });
+        const help = cleaned.data.webLedger?.help;
+        if (help?.status === 'resolved' && help.target === op.target.uid) {
+          tx.set(db.doc(`partyLedgerHelp/${op.ref.id}`), help);
+        }
+      }
     });
     committed++;
   }

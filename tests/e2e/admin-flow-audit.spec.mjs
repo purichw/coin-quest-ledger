@@ -178,7 +178,7 @@ test('A failed Admin collection read shows retry instead of an empty or partiall
     }; } };
     const auth = { onAuthStateChanged(callback) { queueMicrotask(() => callback({email: 'purich.wc@gmail.com'})); } };
     window.firebase = {apps: [{}], firestore: () => db};
-    window.PointyFirebase = {auth: () => auth, firestore: () => db, freshGet: ref => ref.get()};
+    window.PointyFirebase = {init: () => window.firebase, auth: () => auth, firestore: () => db, freshGet: ref => ref.get()};
   ` }));
   await page.goto('/admin/');
   await expect(page.getByRole('alert')).toContainText('โหลดข้อมูล Admin ไม่ครบ');
@@ -200,7 +200,7 @@ test('Admin page readiness holds the eye until initial collections are ready', a
     }; } };
     const auth = { onAuthStateChanged(callback) { queueMicrotask(() => callback({email: 'purich.wc@gmail.com'})); } };
     window.firebase = {apps: [{}], firestore: () => db};
-    window.PointyFirebase = {auth: () => auth, firestore: () => db, freshGet: ref => ref.get()};
+    window.PointyFirebase = {init: () => window.firebase, auth: () => auth, firestore: () => db, freshGet: ref => ref.get()};
   ` }));
   await page.goto('/admin/', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2300);
