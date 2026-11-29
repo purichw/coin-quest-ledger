@@ -17,6 +17,16 @@ async function fixture(page, dragons = [], day = 1) {
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
 }
 const saved = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), debtKey);
+async function switchNewDebtLanguage(page, lang) {
+  if (page.viewportSize().width <= 600) {
+    await page.locator('.tb-burger').click();
+    await page.locator(`[data-mm-lang="${lang}"]`).click();
+    await page.locator('[data-mm-close]').click();
+    return;
+  }
+  await page.locator(`.lang-btn[data-lang="${lang}"]`).click();
+}
+
 async function pay(page, card, amount) {
   if (await card.locator('.dc-detail').isHidden()) await card.locator('.dc-summary').click();
   await card.getByRole('button', { name: 'บันทึกการจ่าย', exact: true }).filter({ visible: true }).click();
@@ -35,15 +45,14 @@ test('New debt defaults to reducing interest; creation, reload, repayment and co
     await expect(page.locator('#new-interestMode')).toHaveValue(mode);
     await expect(page.locator('.df-interest [aria-pressed="true"]')).toHaveCount(1);
   }
-  const switchLanguage = info.project.name === 'mobile' ? '.cq-lang-compact' : '.lang-btn[data-lang="en"]';
-  await page.locator(switchLanguage).click();
+  await switchNewDebtLanguage(page, 'en');
   await expect(page.locator('#new-interestMode')).toHaveValue('reducing');
   await expect(page.locator('.df-interest')).toContainText('Reducing balance');
   await page.locator('.df-interest').scrollIntoViewIfNeeded();
   await fs.mkdir(evidence, { recursive: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page.screenshot({ path: `${evidence}/debt-reducing-form-${info.project.name}.png`, animations: 'disabled' });
-  await page.locator(info.project.name === 'mobile' ? '.cq-lang-compact' : '.lang-btn[data-lang="th"]').click();
+  await switchNewDebtLanguage(page, 'th');
   await page.locator('.df-actions .btn-primary').click();
   expect((await saved(page)).dragons[0]).toMatchObject({ interestMode: 'reducing', unpaidInterest: 0, balance: 1000 });
   await page.reload();
