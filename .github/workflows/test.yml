@@ -17,7 +17,7 @@ permissions:
 jobs:
   ci:
     name: Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -107,19 +107,15 @@ jobs:
       - name: Checkout
         if: steps.vercel-token.outputs.enabled == 'true'
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
 
       - name: Check whether Firestore Rules need a staged rollout
         if: steps.vercel-token.outputs.enabled == 'true'
         id: rollout
-        env:
-          PREVIOUS_SHA: ${{ github.event.before }}
         run: |
-          before="${PREVIOUS_SHA:-$(git rev-parse --verify HEAD^ 2>/dev/null || true)}"
-          if [[ "$before" =~ ^[0-9a-f]{40}$ ]] &&
-             git cat-file -e "$before^{commit}" 2>/dev/null &&
-             git diff --quiet "$before" "$GITHUB_SHA" -- firestore.rules; then
+          deployed_rules="$RUNNER_TEMP/coin-quest-deployed.rules"
+          if curl --fail --silent --show-error --max-time 20 --output "$deployed_rules" \
+               "https://coinquestledger.vercel.app/firestore.rules?release=$GITHUB_SHA" &&
+             cmp -s firestore.rules "$deployed_rules"; then
             echo "stage=false" >> "$GITHUB_OUTPUT"
           else
             echo "stage=true" >> "$GITHUB_OUTPUT"

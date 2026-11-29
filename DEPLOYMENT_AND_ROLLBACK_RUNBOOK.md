@@ -97,9 +97,11 @@ Pushes to `main`:
 - require both the web/backend and native-contract jobs to pass;
 - if `VERCEL_TOKEN` is set, pull Vercel production env, build, deploy prebuilt
   production, and alias `coinquestledger.vercel.app`;
-- when `firestore.rules` changes or Git history cannot verify it stayed the
-  same, build and deploy the candidate with `--skip-domain`. Verify and publish
-  the matching Rules before promoting that URL with `vercel promote`;
+- when `firestore.rules` differs from the active website's Rules source, or
+  that source cannot be verified, build and deploy the candidate with
+  `--skip-domain`. Verify and publish the matching Rules before promoting that
+  URL with `vercel promote`. Comparing with the active website keeps a CI repair
+  commit staged when an earlier change to Rules is still waiting for release;
 - if `VERCEL_TOKEN` is missing, tests still run and deploy is skipped with a
   warning.
 
