@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
-import { expandBoardSection } from './helpers/coin-quest-helpers.mjs';
+import { expandBoardSection, startAddHero } from './helpers/coin-quest-helpers.mjs';
 
 const heroes = ['A','B','C'].map((name,i) => ({ id:String(7101+i), name, class:'warrior', gender:'male', ownerUid:`split-audit-${name}`, trips:{} }));
 async function fresh(page, realMembers = false, size = 3) {
@@ -20,7 +20,7 @@ async function fresh(page, realMembers = false, size = 3) {
   const url=page.url(), id=new URL(url).searchParams.get('id');
   if (realMembers) {
     for (const hero of heroes.slice(1)) {
-      await page.locator('.add-hero').click();
+      await startAddHero(page);
       await page.locator('#new-hero-id').fill(hero.id);
       await page.locator('#confirm-hero-btn').click();
       await page.getByRole('button',{name:'ส่งคำเชิญ',exact:true}).click();
@@ -39,7 +39,7 @@ async function fresh(page, realMembers = false, size = 3) {
     await page.goto(url);
   } else {
     for (const name of ['B','C','D','E'].slice(0,size-1)) {
-      await page.locator('.add-hero').click();
+      await startAddHero(page);
       await page.getByRole('button',{name:'เพิ่ม Guest',exact:true}).click();
       await page.locator('#new-hero-name').fill(name);
       await page.locator('.choose-hero-btn').click();
@@ -94,7 +94,8 @@ for (const scenario of [
   for (let i=0;i<scenario.expected.length;i++) await payFirst(page);
   await expect(page.locator('#settle-body')).toContainText('ปาร์ตี้สมดุลแล้ว');
   await expect.poll(async()=>(await state(page,id)).settlementRecords.length).toBe(scenario.expected.length);
-  const before=await state(page,id); await page.reload();
+  const before=await state(page,id);
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#settle-body')).toContainText('ปาร์ตี้สมดุลแล้ว');
   expect((await state(page,id)).settleXp).toEqual(before.settleXp);
   expect(before.characterIds.B).toBeUndefined(); expect(before.guestHeroes.B).toBe(true);

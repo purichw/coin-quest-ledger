@@ -84,7 +84,8 @@ function endBoardSettings() {
   boardSettingsSession = null;
   for (const [el, inert] of session.inert) el.inert = inert;
   document.body.classList.remove('board-settings-open');
-  const opener = session.opener?.isConnected ? session.opener : document.querySelector('.board-banner-actions [data-action="settings"]');
+  const triggers = document.querySelectorAll('.board-banner-actions [data-action="settings"], .board-status-settings');
+  const opener = [session.opener, ...triggers].find(el => el?.isConnected && el.getClientRects().length);
   opener?.focus({ preventScroll: true });
 }
 function renderBoardSettings(root) {

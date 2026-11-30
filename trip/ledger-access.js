@@ -130,10 +130,12 @@ function ledgerActivity(view, expanded) {
 function renderLedgerAccess() {
   const node = document.getElementById('ledger-access');
   const manageOpen = node.querySelector('#board-management')?.hidden === false;
+  const settingsWasFocused = node.querySelector('.board-status-settings:focus') !== null;
   if (TEST_MODE) {
     node.hidden = false;
     node.innerHTML = `${boardStatusStrip('open', true, manageOpen)}
       <div class="board-management" id="board-management" ${manageOpen ? '' : 'hidden'}>${boardManageShortcuts()}</div>`;
+    if (settingsWasFocused) node.querySelector('.board-status-settings')?.focus({ preventScroll: true });
     return;
   }
   const boardPage = node.closest('main');
@@ -199,6 +201,7 @@ function renderLedgerAccess() {
       ${view.helpStatus === 'pending' ? `<p role="status">${ledgerText('helpPending')}</p>` : ''}
       ${boardManageShortcuts()}
     </div>${ledgerActivity(view, expanded.has('history'))}`;
+  if (settingsWasFocused) node.querySelector('.board-status-settings')?.focus({ preventScroll: true });
 }
 
 async function ledgerAction(action, data = {}, followUp) {

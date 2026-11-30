@@ -234,7 +234,7 @@ test('Home and Price Arena navigation including Back waits for the destination a
     await pending.route.fulfill({ contentType: 'image/svg+xml', body: artwork });
     pending.resolve();
   }
-  await page.locator('#compare-view').evaluate(el => el.style.setProperty('--cq-art-price', 'url(/__nav-arena.svg)'));
+  await page.locator('#arena-hero').evaluate(el => el.style.setProperty('--cq-banner-art', 'url(/__nav-arena.svg)'));
   await page.locator('[data-home-card="compare"]').click();
   await expect(page).toHaveURL(/view=compare/);
   await expect(page.locator('[data-first-load]')).toBeVisible();
