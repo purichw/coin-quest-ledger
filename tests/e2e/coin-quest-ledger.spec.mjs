@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { adminNav, adminTools } from './helpers/admin-fixture.mjs';
 import { revealBoardSection } from './helpers/board-info-fixture.mjs';
+import { testDragons } from './helpers/debt-fixture.mjs';
 import { deleteApp } from 'firebase-admin/app';
 import {
   REAL_FIREBASE_E2E,
@@ -18,6 +19,8 @@ import {
   superAdminIdToken,
   uniqueTripId
 } from './helpers/coin-quest-helpers.mjs';
+
+const comparisonFixture = { id: 'test-milk', name: 'นมจืดทดสอบ', icon: '🥛', baseUnit: 'ml', offers: [] };
 
 test.beforeEach(async ({ page }) => {
   const consoleErrors = [];
@@ -573,13 +576,12 @@ test('expense splitter imports text, switches settings, and avoids mobile overfl
 test('Debt Dragon tracks strikes, tactics, character ID, and mobile layout', async ({ page }) => {
   // The payment fixture is June 14; keep creation/accrual on that same day.
   await page.clock.setFixedTime(new Date(2026, 5, 14, 12));
+  await page.addInitScript(dragons => {
+    if (localStorage.getItem('pointy_test_debt_v1')) return;
+    localStorage.setItem('pointy_test_debt_v1', JSON.stringify({ dragons }));
+  }, testDragons);
   await page.goto('/debt/?test=1');
-  await page.evaluate(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-  });
-  await page.reload();
-  await expect(page.getByRole('heading', { name: 'มังกรหนี้' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'มังกรหนี้', level: 1, exact: true })).toBeVisible();
   await expect(page.locator('.dragon-card')).toHaveCount(4);
   await expect(page.locator('.dragon-png').first()).toHaveAttribute('src', /assets\/debt-dragons\/card\.webp$/);
   await page.locator('#debt-manage > summary').click();
@@ -1199,11 +1201,12 @@ test('profile hub scopes progress to the signed-in account instead of stale brow
 });
 
 test('price comparison page loads and ranks normalized unit prices', async ({ page }) => {
-  await page.addInitScript(() => localStorage.clear());
+  await page.addInitScript(item => localStorage.setItem('pointy_compare_v2', JSON.stringify([item])), comparisonFixture);
   await page.goto('/?view=compare&test=1');
 
   await expect(page.locator('.cq-brand[data-mtab="home"]')).toBeVisible();
   await expect(page.locator('#cmp-grid')).toBeVisible();
+  await expect(page.locator('.cmp-name')).toHaveText(comparisonFixture.name);
   await expect(page.locator('.cmp-icon .qi').first()).toBeVisible();
 
   await page.locator('.add-cmp').scrollIntoViewIfNeeded();
@@ -1244,7 +1247,7 @@ test('home view opens user modules and treasury logs expenses', async ({ page })
 
   await page.locator('[data-home-card="compare"]').click();
   await expect(page).toHaveURL(/view=compare/);
-  await expect(page.locator('#cmp-grid')).toBeVisible();
+  await expect(page.locator('#arena-empty-title')).toBeVisible();
   await page.locator('.cq-brand[data-mtab="home"]').click();
   await expect(page.locator('[data-home-card="split"]')).toBeVisible();
 
@@ -1352,9 +1355,9 @@ test('player-facing controls use themed chrome instead of native browser appeara
 
   const pages = [
     ['home', '/?test=1', () => page.getByRole('heading', { name: 'Coin Quest Ledger' })],
-    ['compare', '/?view=compare&test=1', () => page.locator('#cmp-grid')],
+    ['compare', '/?view=compare&test=1', () => page.locator('#arena-empty-title')],
     ['trip', '/trip/?id=control-audit&test=1', () => page.getByRole('heading', { name: 'Control Audit Board', exact: true })],
-    ['debt', '/debt/?test=1', () => page.getByRole('heading', { name: 'มังกรหนี้' })],
+    ['debt', '/debt/?test=1', () => page.getByRole('heading', { name: 'มังกรหนี้', level: 1, exact: true })],
     ['treasury', '/treasury/?test=1', () => page.getByRole('heading', { level: 1, name: /^(คลังหลวง|Personal Treasury)$/ })],
     ['character', '/character/?id=7791&test=1', () => page.getByRole('heading', { name: 'Control Audit' })]
   ];
@@ -1395,9 +1398,11 @@ test('all player modules and admin portal keep their mobile and tablet responsiv
   test.skip(!isPhone && !isTablet, 'Dedicated mobile/tablet responsive smoke test.');
   test.setTimeout(45_000);
 
-  await page.addInitScript(() => {
+  await page.addInitScript(({ dragon, product }) => {
     localStorage.clear();
     sessionStorage.clear();
+    localStorage.setItem('pointy_test_debt_v1', JSON.stringify({ dragons: [dragon] }));
+    localStorage.setItem('pointy_compare_v2', JSON.stringify([product]));
     localStorage.setItem('pointy_auth_v1', JSON.stringify({
       uid: 'mobile-smoke-uid',
       username: 'mobile.smoke',
@@ -1419,7 +1424,7 @@ test('all player modules and admin portal keep their mobile and tablet responsiv
       admin: { ownerHash: 'mobile-owner', adminId: 'ADM-MOBILE', adminName: 'Mobile Smoke', characterId: '7777', passwordHash: 'hash', urlLocked: true },
       updatedAt: 100
     }));
-  });
+  }, { dragon: testDragons[0], product: comparisonFixture });
 
   const assertNoOverflow = async () => {
     await page.waitForLoadState('domcontentloaded');
@@ -1467,7 +1472,7 @@ test('all player modules and admin portal keep their mobile and tablet responsiv
   await assertPlayerShell({ board: true, tabletMenu: true });
 
   await page.goto('/debt/?test=1');
-  await expect(page.getByRole('heading', { name: 'มังกรหนี้' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'มังกรหนี้', level: 1, exact: true })).toBeVisible();
   await assertPlayerShell();
 
   await page.goto('/treasury/?test=1');

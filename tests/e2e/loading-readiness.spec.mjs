@@ -18,14 +18,15 @@ async function hold(page, url) {
   };
 }
 
-async function fixture(page, { internal = false, afterLoad = '' } = {}) {
+async function fixture(page, { internal = false, afterLoad = '', image = '<img src="/__held.svg" alt="" width="20" height="20">' } = {}) {
   await page.addInitScript(() => {
     localStorage.setItem('lang', 'en');
   });
   await page.route('**/__readiness', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <script src="/shared/first-load.js"></script>
     <link rel="stylesheet" href="/shared/first-load.css"></head><body>
-    <script>CoinQuestLoading.start()</script><main><h1>Ready content</h1><button>Play</button><img src="/__held.svg" alt="" width="20" height="20"></main>
+    <script>CoinQuestLoading.start()</script><main><h1>Ready content</h1><button>Play</button>${image}</main>
     <script>window.addEventListener('load', () => {${afterLoad}});</script></body></html>` }));
   if (internal) {
     await page.route('**/__readiness-source', route => route.fulfill({
@@ -86,6 +87,35 @@ test('late parchment border artwork finishes before revealing the page', async (
   await expect(page.locator('main')).toHaveCSS('opacity', '0');
   await releaseBorder();
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await expect(page.locator('main')).toHaveCSS('opacity', '1');
+});
+
+test('resizing during image readiness verifies the new viewport before revealing the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.closest('main') || window.rejectPriorDecode) return decode.call(this);
+      return new Promise((_, reject) => {
+        window.rejectPriorDecode = () => reject(new DOMException('Responsive image changed', 'EncodingError'));
+      });
+    };
+  });
+  const releaseWide = await hold(page, '**/__held.svg');
+  const releaseNarrow = await hold(page, '**/__narrow.svg');
+  await fixture(page, {
+    image: '<picture><source media="(max-width: 600px)" srcset="/__narrow.svg"><img src="/__held.svg" width="20" height="20" alt=""></picture>'
+  });
+  await releaseWide();
+  await expect.poll(() => page.evaluate(() => typeof window.rejectPriorDecode)).toBe('function');
+  const narrowRequested = page.waitForRequest('**/__narrow.svg');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await narrowRequested;
+  await page.evaluate(() => window.rejectPriorDecode());
+  await expect(page.locator('main')).toHaveCSS('opacity', '0');
+  await releaseNarrow();
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await expect(page.locator('main img')).toHaveJSProperty('currentSrc', new URL('/__narrow.svg', page.url()).href);
   await expect(page.locator('main')).toHaveCSS('opacity', '1');
 });
 

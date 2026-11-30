@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { openProfileDrawer } from './helpers/coin-quest-helpers.mjs';
 
 const qa = path.resolve('docs/welcome-tour-redesign-2026-10-13/qa');
 async function fixture(page, { english = false, dark = false } = {}) {
@@ -17,7 +18,7 @@ async function fixture(page, { english = false, dark = false } = {}) {
 async function openTour(page) {
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
   await expect(page.locator('.login-gate')).toHaveCount(0);
-  await page.locator('[data-profile-hub="profile"]').click();
+  await openProfileDrawer(page);
   await page.locator('[data-tour]').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);

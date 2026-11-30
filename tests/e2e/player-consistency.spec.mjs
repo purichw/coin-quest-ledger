@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { testDragons } from './helpers/debt-fixture.mjs';
 
 const routes = [
   ['home', '/?test=1', '.home-hero', 'tavern-banner.webp', 'tavern-mobile.webp'],
@@ -18,7 +19,7 @@ const viewports = [
 ];
 const compactGames = new Set(['split-board', 'treasury', 'price']);
 async function fixture(page) {
-  await page.addInitScript(() => {
+  await page.addInitScript(dragons => {
     if (sessionStorage.getItem('consistency-fixture')) return;
     sessionStorage.setItem('consistency-fixture', '1');
     const hero = { id:'1111', name:'Mali', class:'ranger', gender:'female', xp:1500, ownerUid:'consistency-qa' };
@@ -26,8 +27,9 @@ async function fixture(page) {
     localStorage.setItem('pointy_auth_v1',JSON.stringify({uid:'consistency-qa',userId:'1111',username:'design.demo',name:'Mali',character:hero}));
     localStorage.setItem('pointy_character_registry_v1',JSON.stringify({'1111':hero}));
     localStorage.setItem('pointy_profile_v1',JSON.stringify({streak:7,bestStreak:12,tourSeen:true,lastVisit:new Date().toISOString().slice(0,10)}));
+    localStorage.setItem('pointy_test_debt_v1', JSON.stringify({ dragons }));
     sessionStorage.setItem('pointy_test_trip_9001',JSON.stringify({tripName:'TEST เชียงใหม่',participants:['Mali'],characterIds:{Mali:'1111'},heroClasses:{Mali:'ranger'},heroGenders:{Mali:'female'},expenses:[],admin:{characterId:'1111',adminName:'Mali'},access:{ownerUids:['consistency-qa'],memberUids:['consistency-qa']}}));
-  });
+  }, testDragons);
 }
 
 for (const { width, frame, banner, variants } of viewports) test(`Shared player shell and module families at ${width}px`, async ({page}) => {
@@ -35,7 +37,7 @@ for (const { width, frame, banner, variants } of viewports) test(`Shared player 
   await fixture(page);
   await page.setViewportSize({width,height:width===390?844:1000});
   const before = process.env.CQ_CONSISTENCY_BEFORE === '1';
-  const dir = path.resolve('docs/player-design-system-2026-10-13/qa');
+  const dir = path.resolve(process.env.POINTY_QA_DIR || 'docs/player-design-system-2026-10-13/qa');
   await fs.mkdir(dir,{recursive:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const metrics=[];

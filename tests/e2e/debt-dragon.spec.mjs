@@ -1,13 +1,8 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { testDragons } from './helpers/debt-fixture.mjs';
 
 const evidence = process.env.POINTY_QA_DIR || 'docs/debt-dragon-redesign-2026-10-13/qa';
-const dragons = [
-  { id: 'd1', name: 'บัตรเครดิตทดสอบ', type: 'card', original: 72000, balance: 58000, apr: 22, payment: 3000, interestMode: 'compound', payMode: 'monthly' },
-  { id: 'd2', name: 'สินเชื่อรถยนต์ทดสอบ', type: 'autoloan', original: 540000, balance: 312000, apr: 3.5, payment: 9600, interestMode: 'simple', payMode: 'monthly' },
-  { id: 'd3', name: 'เงินกู้เรียนทดสอบ', type: 'student', original: 180000, balance: 124000, apr: 1, payment: 2000, interestMode: 'compound', payMode: 'monthly' },
-  { id: 'd4', name: 'ยืมเพื่อนทดสอบ', type: 'other', original: 8000, balance: 8000, apr: 0, payment: 0, interestMode: 'compound', payMode: 'adhoc' }
-];
 async function fixture(page, { empty = false } = {}) {
   await page.clock.setFixedTime(new Date('2026-06-14T12:00:00+07:00'));
   await page.addInitScript(dragons => {
@@ -18,7 +13,7 @@ async function fixture(page, { empty = false } = {}) {
     localStorage.setItem('pointy_debt_settings_v1', JSON.stringify({ theme: 'tavern', sound: false, animations: false, battlefx: 'minimal', strategy: 'avalanche' }));
     localStorage.setItem('pointy_profile_v1', JSON.stringify({ tourSeen: true }));
     localStorage.setItem('pointy_test_debt_v1', JSON.stringify({ dragons }));
-  }, empty ? [] : dragons);
+  }, empty ? [] : testDragons);
   await page.goto('/debt/?test=1');
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
   await expect(page.locator('.dragon-card[data-dragon-id]')).toHaveCount(empty ? 0 : 4);

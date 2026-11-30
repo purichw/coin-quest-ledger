@@ -218,6 +218,7 @@
       if (records.some(record => record.target !== overlay && !overlay.contains(record.target))) revision++;
     });
     mutations.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset', 'href', 'rel', 'class', 'style', 'hidden'] });
+    window.addEventListener('resize', () => { revision++; }, { signal: listeners.signal });
     current = {
       get completed() { return completed; },
       discard: () => hide(true)
@@ -368,7 +369,15 @@
           await Promise.all([...holds]);
           if (hidden) return;
           const version = revision;
-          await prepareContent();
+          try {
+            await prepareContent();
+          } catch (error) {
+            // A resize can replace a responsive image while its old decode is pending.
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            if (hidden) return;
+            if (version !== revision) continue;
+            throw error;
+          }
           if (scene) {
             const started = await firstPaint;
             const remaining = fullMinimumMs - (performance.now() - started);

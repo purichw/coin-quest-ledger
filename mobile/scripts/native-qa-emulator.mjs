@@ -105,8 +105,9 @@ export function qaWebLoadingSource(source) {
     assert.equal(source.split(before).length, 2, 'Readiness source changed; refusing diagnostic adaptation');
     source = source.replace(before, after);
   };
-  replace('holds.add(pending); revision++;', "holds.add(pending); revision++; overlay.dataset.qaHolds = String(holds.size);");
-  replace('if (holds.delete(pending)) { revision++; release(); }', 'if (holds.delete(pending)) { revision++; overlay.dataset.qaHolds = String(holds.size); release(); }');
+  const reportHolds = "document.querySelector('[data-first-load].is-active')?.setAttribute('data-qa-holds', String(holds.size));";
+  replace('holds.add(pending);', `holds.add(pending); ${reportHolds}`);
+  replace('if (!holds.delete(pending)) return;', `if (!holds.delete(pending)) return; ${reportHolds}`);
   replace('async function prepareContent() {', "async function prepareContent() { overlay.dataset.qaReadyPhase = 'styles';");
   replace('const images = [...document.images].filter', "overlay.dataset.qaReadyPhase = 'images';\n    const images = [...document.images].filter");
   replace('const urls = new Set();', "overlay.dataset.qaReadyPhase = 'backgrounds';\n    const urls = new Set();");
@@ -114,7 +115,7 @@ export function qaWebLoadingSource(source) {
   replace('await Promise.all([...holds]);', "overlay.dataset.qaReadyPhase = 'data'; overlay.dataset.qaHolds = String(holds.size);\n        await Promise.all([...holds]);");
   replace('await prepareContent();', "await prepareContent(); overlay.dataset.qaReadyPhase = 'paint';");
   replace('if (holds.size || version !== revision) continue;', "overlay.dataset.qaRevision = String(revision); overlay.dataset.qaPass = String(Number(overlay.dataset.qaPass || 0) + 1);\n        if (holds.size || version !== revision) continue;");
-  replace("status.textContent = copy.failed;", "overlay.dataset.qaReadyError = String(_?.message || _); console.error('[Local QA readiness]', _);\n      status.textContent = copy.failed;");
+  replace('offerReload(copy.failed);', "overlay.dataset.qaReadyError = String(_?.message || _); console.error('[Local QA readiness]', _);\n        offerReload(copy.failed);");
   return source;
 }
 

@@ -30,6 +30,17 @@ export async function startAddHero(page) {
   await page.getByRole('button', { name: /^(＋ เพิ่มฮีโร่|เพิ่มสมาชิก)$/ }).click();
 }
 
+export async function openProfileDrawer(page) {
+  const profile = page.locator('[data-profile-hub="profile"]');
+  await expect(profile).toBeAttached();
+  if (await profile.isVisible()) {
+    await profile.click();
+    return;
+  }
+  await page.locator('.tb-burger').click();
+  await page.locator('[data-mm-action="profile"]').click();
+}
+
 export async function expandBoardSection(page, section) {
   const toggle = page.locator(`.board-disclosure[data-board-collapse="board-${section}-content"]`);
   if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();

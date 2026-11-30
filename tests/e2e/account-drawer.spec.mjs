@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { openProfileDrawer } from './helpers/coin-quest-helpers.mjs';
 
-const qa = path.resolve('docs/account-drawer-2026-10-14/qa');
+const qa = path.resolve(process.env.POINTY_QA_DIR || 'docs/account-drawer-2026-10-14/qa');
 async function seed(page, { count = 3, longName = false } = {}) {
   await page.addInitScript(({ count, longName }) => {
     if (sessionStorage.getItem('drawer-fixture')) return;
@@ -26,7 +27,7 @@ async function seed(page, { count = 3, longName = false } = {}) {
 async function open(page, route = '/') {
   await page.goto(`${route}?test=1`);
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
-  await page.locator('[data-profile-hub="profile"]').click();
+  await openProfileDrawer(page);
   await expect(page.getByRole('dialog', { name: 'บัญชีของคุณ' })).toBeVisible();
   await expect(page.locator('.pd-hero-name')).toContainText('Mali');
   await page.evaluate(() => document.fonts.ready);
@@ -90,7 +91,7 @@ test('Drawer retains disclosures, expanded boards and focus through preferences 
   expect(await page.locator('.pd-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.locator('.pd-scroll').evaluate(el => { el.scrollTop = 0; }); await capture(page, 'drawer-390-dark-long.png');
   await page.keyboard.press('Escape'); await expect(page.locator('body')).not.toHaveClass(/account-drawer-open/);
-  await page.reload(); await page.locator('[data-profile-hub="profile"]').click(); await expand(page, 'settings');
+  await page.reload(); await openProfileDrawer(page); await expand(page, 'settings');
   await expect(page.locator('[data-theme-pick="dungeon"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-drawer-lang="en"]')).toHaveAttribute('aria-pressed', 'true');
 });

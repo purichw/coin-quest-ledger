@@ -738,7 +738,7 @@ async function captureAuth(page, testInfo, name) {
   await page.locator('.auth-entry img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
   const output = testInfo.outputPath(name);
   await page.screenshot({ path: output, animations: 'disabled' });
-  const qa = path.resolve('docs/auth-guild-2026-10-14/qa');
+  const qa = path.resolve(process.env.POINTY_QA_DIR || 'docs/auth-guild-2026-10-14/qa');
   await fs.mkdir(qa, { recursive: true });
   await fs.copyFile(output, path.join(qa, name));
 }

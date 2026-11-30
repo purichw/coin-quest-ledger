@@ -139,8 +139,10 @@ test('Debt: character linking never publishes XP before the debt link is saved',
   expect((await stored(page,registryKey))['7101'].xp).toBe(300);
   expect((await stored(page,debtKey)).slayer.characterId).toBe('');
   await page.evaluate(()=>{Storage.prototype.setItem=window.auditOriginalSet;});
-  await expand(page,'#debt-slayer');await page.locator('.slayer-edit-controls > summary').click();
-  await page.locator('#slayer-character-id').fill('7101');await page.locator('.slayer-editor .btn-primary').click();
+  await expect(page.locator('#slayer-character-id')).toBeVisible();
+  await expect(page.locator('#slayer-character-id')).toHaveValue('7101');
+  await page.locator('.slayer-editor .btn-primary').click();
+  expect((await stored(page,debtKey)).slayer.characterId).toBe('7101');
   expect((await stored(page,registryKey))['7101'].xp).toBe(810);
 });
 

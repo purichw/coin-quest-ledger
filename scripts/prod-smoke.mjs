@@ -15,10 +15,10 @@ const viewports = [
 
 const routes = [
   { name: 'home', path: '/?test=1', text: /Coin Quest Ledger/ },
-  { name: 'compare', path: '/?view=compare&test=1', selector: '#cmp-grid' },
+  { name: 'compare', path: '/?view=compare&test=1', selector: '#arena-empty-title' },
   { name: 'split-entry', path: '/trip/?test=1', selector: '#be-create-form' },
   { name: 'trip-classic-skin', path: `/trip/?id=${tripId}&test=1`, text: /Smoke Board|แบ่งค่าใช้จ่าย|Log Encounter/ },
-  { name: 'debt', path: '/debt/?test=1', text: /มังกรหนี้|Debt Dragon/ },
+  { name: 'debt', path: '/debt/?test=1', selector: '[data-debt-empty] .debt-empty' },
   { name: 'treasury', path: '/treasury/?test=1', text: /คลังหลวง|Personal Treasury/ },
   { name: 'character-classic-skin', path: '/character/?id=7777&test=1', text: /Smoke Tiderunner/ },
   { name: 'admin-test-gate', path: '/admin/?test=1', adminGate: true, text: /Dashboard|Super Admin Portal|Users/ },
