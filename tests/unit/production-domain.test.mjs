@@ -29,6 +29,8 @@ test('deployment, smoke checks, native recovery and shared links agree on the pr
     'mobile/src/app/split/board.tsx', 'mobile/src/ledger/contracts.ts']) {
     assert.ok(readFileSync(path.join(root, file), 'utf8').includes(productionHost), file);
   }
-  assert.match(readFileSync(path.join(root, '.github/workflows/test.yml'), 'utf8'),
-    /vercel alias set[^\n]+ coinquestledger\.vercel\.app /);
+  const workflow = readFileSync(path.join(root, '.github/workflows/test.yml'), 'utf8');
+  assert.match(workflow, /PRODUCTION_HOST: coinquestledger\.vercel\.app\b/);
+  assert.match(workflow, /vercel inspect "\$PRODUCTION_HOST" --format json/);
+  assert.match(workflow, /"https:\/\/\$active_url" != "\$deployment_url"/);
 });

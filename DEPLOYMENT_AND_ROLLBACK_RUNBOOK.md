@@ -1,6 +1,6 @@
 # Deployment And Rollback Runbook
 
-Last updated: 2026-10-14
+Last updated 2026-12-01
 
 ## Purpose
 
@@ -24,9 +24,9 @@ The canonical origin is `https://coinquestledger.vercel.app`. Keep the existing
 Vercel project ID and GitHub connection when renaming the Vercel project; a new
 project would lose the existing production secrets and deployment history.
 The canonical domain must be a verified production domain with no redirect.
-The CI alias step must use the same hostname, so future releases cannot restore
-the retired alias. The cutover is complete: all five legacy aliases were removed,
-the retired canonical host returns 404 without a redirect, and fresh Google
+Vercel automatically assigns the configured production domains and CI verifies
+the canonical hostname against the new deployment. The cutover removed all five
+legacy aliases. The retired canonical host returns 404 without a redirect, and fresh Google
 Admin login passed on the new origin. Do not recreate retired aliases or add
 an old-domain redirect during normal deploy/rollback operations.
 
@@ -63,17 +63,9 @@ For docs-only changes:
 git diff --check
 ```
 
-For behavior, UI, persistence, admin, route, asset, or deploy changes, run the
-relevant checks from `TESTING_MATRIX.md`. Production patch usually means:
-
-```bash
-npm test
-npm run test:backend
-cd mobile
-npm run typecheck
-npm run lint
-node --test tests/*.test.mjs
-```
+Use the change-to-test map in `TESTING_MATRIX.md` for local checks. Check the
+affected route for a page style change. For a CI/CD change, validate the
+workflow and exercise both test scopes. GitHub Actions runs the release checks.
 
 Use Node 24 from `mobile/.nvmrc` locally. If Playwright browsers were installed
 in project artifacts, set `PLAYWRIGHT_BROWSERS_PATH=mobile/.artifacts/playwright`
@@ -83,27 +75,25 @@ Native source checks do not replace the Simulator gate in `mobile/AGENTS.md`.
 
 ## CI/CD Flow
 
-Pull requests:
+1. **Select tests.** On a main push, `scripts/ci-plan.mjs` uses the complete
+   diff and the exact previous revision's completed checks. Changes limited
+   to the listed page-owned stylesheets use their desktop, tablet and mobile
+   browser specs. Shared components, logic, configuration, unverified bases,
+   pull requests and manual validation runs use the full suite.
+2. **Run the checks in parallel.** The full suite runs all Playwright tests in
+   eight shards, web syntax/asset/unit checks and isolated Firebase tests,
+   and native contracts. The focused suite runs the selected Playwright specs
+   in one job.
+3. **Deploy current main.** A main push releases after every selected job
+   succeeds. The deploy job checks the current branch tip, sends sources to
+   Vercel for the production build and verifies the canonical URL points to the
+   returned deployment. Production jobs queue one at a time and skip revisions
+   superseded while waiting.
 
-- install dependencies with `npm ci`;
-- install Chromium Playwright browsers;
-- run `npm test`;
-- run isolated Auth/Firestore integration tests with Java 21;
-- run mobile TypeScript, lint and contract tests in a parallel Node 24 job;
-- do not deploy production.
-
-Pushes to `main`:
-
-- require both the web/backend and native-contract jobs to pass;
-- if `VERCEL_TOKEN` is set, pull Vercel production env, build, deploy prebuilt
-  production, and alias `coinquestledger.vercel.app`;
-- when `firestore.rules` differs from the active website's Rules source, or
-  that source cannot be verified, build and deploy the candidate with
-  `--skip-domain`. Verify and publish the matching Rules before promoting that
-  URL with `vercel promote`. Comparing with the active website keeps a CI repair
-  commit staged when an earlier change to Rules is still waiting for release;
-- if `VERCEL_TOKEN` is missing, tests still run and deploy is skipped with a
-  warning.
+When the checked-in `firestore.rules` differs from the active website's source
+or the comparison is unavailable, the workflow stages the candidate with
+`--skip-domain`. Publish and verify the matching Rules before promoting that
+deployment with `vercel promote`.
 
 `vercel.json` disables Git integration auto-deploys with `git.deploymentEnabled:
 false`; otherwise Vercel creates a second deployment before CI finishes. There
@@ -120,12 +110,9 @@ Cloudinary remains an explicit `?assets=cloud` diagnostic path, not the default.
 
 ### Timing and diagnosis
 
-The expanded October 13–14 suite needs a newer baseline than the early October
-3–4 minute runs. Successful run `38480350398` took about 14m45s; the domain
-cutover run `38531883556` took about 13m10s, with Test 11m50s, Native contracts
-47s in parallel, and Deploy production 1m15s. For this full-suite mode, use
-13–15 minutes as the expected range and 22 minutes as a diagnostic
-checkpoint, not a failure timeout. Recalibrate from recent comparable runs.
+Before sharding, the five latest successful main runs took about 17–22 minutes.
+Measure focused and full runs separately under the new workflow. Compare the
+longest test job, deploy start, Vercel build readiness and the canonical URL.
 Inspect the active phase and recent log timestamps; GitHub's live job page can
 show progress before CLI log downloads become available.
 Use a full commit SHA when filtering runs; short-SHA filters can miss a run.
@@ -143,16 +130,17 @@ Required GitHub Actions secrets:
 
 ## Manual Production Deploy
 
-Use only when the user asks for deploy or when CI/CD needs manual recovery.
+Use for an authorized release when CI needs manual recovery. Use a checked
+revision and follow the same Firestore Rules comparison before promoting.
 
 ```bash
-npm test
-vercel pull --yes --environment=production
-vercel build --prod
-deployment_url="$(vercel deploy --prebuilt --prod)"
-vercel alias set "$deployment_url" coinquestledger.vercel.app
+deployment_url="$(vercel deploy --prod)"
+vercel inspect coinquestledger.vercel.app --format json
 curl -fsSL https://coinquestledger.vercel.app/ | rg "Coin Quest|Quest"
 ```
+
+Confirm the canonical deployment is ready and matches `$deployment_url`.
+Use `vercel deploy --prod --skip-domain` for a staged Rules rollout.
 
 For route-specific changes, curl or browser-verify the changed route too:
 

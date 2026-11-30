@@ -1,6 +1,6 @@
 # Testing Matrix
 
-Last updated: 2026-10-14
+Last updated 2026-12-01
 
 ## Purpose
 
@@ -48,7 +48,7 @@ the relevant iPhone widths from `$mobile-web-qa` / `CLAUDE_TO_A_TEE_QA.md`.
 | Claude-to-a-tee visual work | `CLAUDE_TO_A_TEE_QA.md`, browser reference inspection, `vercel:agent-browser` screenshots, relevant syntax/e2e |
 | Shared mobile shell/profile topbar | targeted browser checks on phone/tablet/desktop plus relevant e2e |
 | Party Ledger UI | Split e2e around the touched flow |
-| Settlement/split math | `npm run test:unit`; full `npm test` before deploy |
+| Settlement/split math | `npm run test:unit` locally and full CI before deploy |
 | Invite/guest/reminders | `npm run test:syntax`, `npm run test:unit`, targeted invite Playwright test |
 | Character/Profile aggregation | `npm run test:unit`, Character Profile e2e |
 | Auth/signup/recovery | targeted profile e2e, `npm run test:backend`, affected native contracts/Simulator |
@@ -56,7 +56,7 @@ the relevant iPhone widths from `$mobile-web-qa` / `CLAUDE_TO_A_TEE_QA.md`.
 | Admin Portal | Admin e2e group; usually full `npm test` |
 | Admin cleanup / safe operations | `admin-flow-audit.spec.mjs`: continuous typing, Archive/Reopen persistence, JSON export redaction, modal cancellation/focus, invalid values, quota failure, corrupt drafts and incomplete server reads |
 | Admin delete backend | `tests/unit/admin-delete-user.test.mjs`; real Firebase e2e only with env |
-| Large refactor | targeted slice checks plus full `npm test`; update `REFACTOR_READINESS_AUDIT.md` when gates change |
+| Large refactor | targeted local checks and full CI before deploy. Update `REFACTOR_READINESS_AUDIT.md` when gates change |
 | Firestore rules | `npm run test:backend`, explicit deploy, active Rules source comparison and scoped live access checks |
 | Asset/class/skin registry | `npm run test:assets`, render affected picker/profile |
 | Production asset resolver or `.vercelignore` | `npm run test:assets`, local browser smoke, deploy, then `npm run smoke:prod` |
@@ -65,7 +65,21 @@ the relevant iPhone widths from `$mobile-web-qa` / `CLAUDE_TO_A_TEE_QA.md`.
 | Native source | from `mobile/`: `npm run typecheck`, `npm run lint`, `node --test tests/*.test.mjs` |
 | Native bundle | `npx expo export --platform ios --output-dir .artifacts/ios-export`; not Simulator evidence |
 | Native flow | own binary on Simulator, tap/back/keyboard/save/reopen/relaunch as relevant; see `mobile/IOS_BUILD_NOTES.md` |
-| Commit/push/deploy | full `npm test`, backend suite for shared data/Rules, native checks for mobile/shared logic; CI requires both jobs |
+| Commit/push/deploy | use the relevant local checks above; GitHub Actions chooses the main push suite |
+
+## CI Scopes
+
+A main push limited to the page-owned CSS files listed in
+[`scripts/ci-plan.mjs`](scripts/ci-plan.mjs) takes the focused path when its
+exact base has passed the required checks. CI runs the matching specs on all
+three browser profiles. Diffs with shared CSS, shared components, runtime
+logic or any file outside the map take the full path, as do pull requests
+and manual runs.
+
+The full path runs the same checks as `npm test` and the isolated Firebase and
+native contract suites. Playwright splits its tests across eight concurrent
+jobs. See [the deploy runbook](DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md#cicd-flow)
+for the production checks.
 
 ## Useful Targeted Tests
 

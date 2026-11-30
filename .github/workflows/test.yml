@@ -2,79 +2,106 @@ name: CI/CD
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
+# Cancel repeated checks for the same PR. Production releases have their own
+# queue so a newer push never interrupts an in-flight Vercel deployment.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
-jobs:
-  ci:
-    name: Test
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+defaults:
+  run:
+    shell: bash
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+jobs:
+  scope:
+    name: Test scope
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      checks: ${{ steps.select.outputs.checks }}
+      specs: ${{ steps.select.outputs.specs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci-plan.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      - name: Select tests
+        id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.mjs
 
+  checks:
+    name: ${{ matrix.name }}
+    needs: scope
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.checks) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.task != 'native' && '22' || '' }}
+          node-version-file: ${{ matrix.task == 'native' && 'mobile/.nvmrc' || '' }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ${{ matrix.task == 'native' && 'mobile/package-lock.json' || '' }}
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium headless shell
+        if: matrix.task == 'browser'
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Run browser tests
+        if: matrix.task == 'browser'
+        env:
+          SHARD: ${{ matrix.shard }}
+          SPECS_JSON: ${{ needs.scope.outputs.specs }}
+        run: |
+          if [[ -n "$SHARD" ]]; then
+            npm run test:e2e -- --shard="$SHARD"
+          else
+            specs=$(jq -er 'if type == "array" and length > 0 then .[] else error("No focused specs") end' <<< "$SPECS_JSON")
+            args=()
+            while IFS= read -r spec; do args+=("$spec"); done <<< "$specs"
+            npm run test:e2e -- "${args[@]}"
+          fi
 
-      - name: Setup Java for Firebase emulators
+      - name: Set up Java for Firebase emulators
+        if: matrix.task == 'web'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-
-      - name: Run tests
-        run: npm test
-
-      - name: Run isolated Firebase integration tests
-        run: npm run test:backend
-
-  native-contracts:
-    name: Native contracts
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: mobile
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: mobile/.nvmrc
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
-
-      # Native QA scripts share the repository's Firebase emulator/Admin tools.
-      - name: Install repository QA dependencies
-        working-directory: .
-        run: npm ci
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Check web source, assets, units and Firebase
+        if: matrix.task == 'web'
+        run: |
+          npm run test:syntax
+          npm run test:assets
+          npm run test:unit
+          npm run test:backend
 
       - name: Check native source and contracts
+        if: matrix.task == 'native'
+        working-directory: mobile
         run: |
+          npm ci
           npm run typecheck
           npm run lint
           node --test tests/*.test.mjs
@@ -84,81 +111,50 @@ jobs:
 
   deploy-production:
     name: Deploy production
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [ci, native-contracts]
+    needs: [scope, checks]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
-    env:
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    concurrency:
+      group: coin-quest-production
+      queue: max
     steps:
-      - name: Check Vercel token
-        id: vercel-token
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          if [ -z "${VERCEL_TOKEN:-}" ]; then
-            echo "::warning::VERCEL_TOKEN is not set; skipping production deploy."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Checkout
-        if: steps.vercel-token.outputs.enabled == 'true'
-        uses: actions/checkout@v4
-
-      - name: Check whether Firestore Rules need a staged rollout
-        if: steps.vercel-token.outputs.enabled == 'true'
-        id: rollout
-        run: |
-          deployed_rules="$RUNNER_TEMP/coin-quest-deployed.rules"
-          if curl --fail --silent --show-error --max-time 20 --output "$deployed_rules" \
-               "https://coinquestledger.vercel.app/firestore.rules?release=$GITHUB_SHA" &&
-             cmp -s firestore.rules "$deployed_rules"; then
-            echo "stage=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "stage=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Setup Node
-        if: steps.vercel-token.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        if: steps.vercel-token.outputs.enabled == 'true'
-        run: npm ci
-
-      - name: Install Vercel CLI
-        if: steps.vercel-token.outputs.enabled == 'true'
-        run: npm install --global vercel@54.18.4
-
-      - name: Pull Vercel environment
-        if: steps.vercel-token.outputs.enabled == 'true'
-        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Build production
-        if: steps.vercel-token.outputs.enabled == 'true'
-        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
-
-      - name: Deploy production
-        if: steps.vercel-token.outputs.enabled == 'true'
-        id: deploy
+      - name: Deploy current main with Vercel
         env:
-          STAGE_ROLLOUT: ${{ steps.rollout.outputs.stage }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          PRODUCTION_HOST: coinquestledger.vercel.app
         run: |
-          arguments=(--prebuilt --prod)
-          if [ "$STAGE_ROLLOUT" != "false" ]; then
-            arguments+=(--skip-domain)
-            echo "Production promotion awaits the Firestore Rules rollout."
+          main_ref=$(git ls-remote --exit-code origin refs/heads/main)
+          if [[ "${main_ref%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+            echo "A newer main revision superseded this release."
+            exit 0
           fi
-          deployment_url="$(vercel deploy "${arguments[@]}" --token=${{ secrets.VERCEL_TOKEN }})"
-          echo "url=$deployment_url" >> "$GITHUB_OUTPUT"
-          echo "$deployment_url"
 
-      - name: Update canonical alias
-        if: steps.vercel-token.outputs.enabled == 'true' && steps.rollout.outputs.stage == 'false'
-        run: vercel alias set "${{ steps.deploy.outputs.url }}" coinquestledger.vercel.app --token=${{ secrets.VERCEL_TOKEN }}
+          : "${VERCEL_TOKEN:?Missing VERCEL_TOKEN}"
+          : "${VERCEL_ORG_ID:?Missing VERCEL_ORG_ID}"
+          : "${VERCEL_PROJECT_ID:?Missing VERCEL_PROJECT_ID}"
+          npm install --global vercel@54.18.4
+
+          args=(--prod --yes --token "$VERCEL_TOKEN" --meta "ciCommit=$GITHUB_SHA")
+          current_rules="$RUNNER_TEMP/coin-quest-deployed.rules"
+          if curl --fail --silent --show-error --max-time 10 --output "$current_rules" \
+               "https://$PRODUCTION_HOST/firestore.rules?release=$GITHUB_SHA" &&
+             cmp -s firestore.rules "$current_rules"; then
+            deployment_url=$(vercel deploy "${args[@]}")
+            active_url=$(vercel inspect "$PRODUCTION_HOST" --format json --token "$VERCEL_TOKEN" |
+              jq -er 'select(.readyState == "READY" and .target == "production") | .url')
+            if [[ "https://$active_url" != "$deployment_url" ]]; then
+              echo "::error::$PRODUCTION_HOST does not point to $deployment_url"
+              exit 1
+            fi
+            echo "Production $deployment_url"
+          else
+            deployment_url=$(vercel deploy "${args[@]}" --skip-domain)
+            echo "Staged $deployment_url pending Firestore Rules verification."
+          fi
