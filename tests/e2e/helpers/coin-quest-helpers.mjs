@@ -23,16 +23,20 @@ export async function gotoFreshTrip(page, prefix = 'e2e') {
 
 export async function startAddHero(page) {
   const onboardingStart = page.getByRole('button', { name: /สร้างฮีโร่คนแรก/ });
-  if (await onboardingStart.isVisible().catch(() => false)) {
+  if (await onboardingStart.isVisible()) {
     await onboardingStart.click();
-  } else {
-    await page.getByRole('button', { name: '＋ เพิ่มฮีโร่' }).click();
+    return;
   }
+  await page.getByRole('button', { name: /^(＋ เพิ่มฮีโร่|เพิ่มสมาชิก)$/ }).click();
 }
 
 export async function expandBoardSection(page, section) {
   const toggle = page.locator(`.board-disclosure[data-board-collapse="board-${section}-content"]`);
   if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+}
+
+export function boardSettingsTrigger(page) {
+  return page.locator('.board-banner-actions [data-action="settings"]:visible, .board-status-settings:visible').first();
 }
 
 export async function chooseWarriorMale(page) {

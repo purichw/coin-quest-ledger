@@ -109,7 +109,9 @@
 
   <main class="home app-view" id="home-view">
     <section class="home-hero">
-      <span class="hero-sign" id="hero-sign" aria-hidden="true"></span>
+      <div class="hero-sign-frame" aria-hidden="true">
+        <span class="hero-sign" id="hero-sign"></span>
+      </div>
       <span class="hero-map" aria-hidden="true">Better<br>Money<br>Brighter<br>Adventures</span>
       <div class="hero-content">
         <div class="home-crest"><img src="/assets/home-reference/crest.webp" width="82" height="76" alt=""></div>
@@ -126,11 +128,12 @@
   </main>
 
   <main class="page app-view" id="compare-view" hidden>
-    <section class="arena-hero" id="arena-hero"></section>
+    <section class="arena-hero cq-game-banner" id="arena-hero"></section>
     <section class="arena-content" aria-label="Price comparisons">
       <div class="arena-toolbar" id="arena-toolbar"></div>
+      <p class="arena-status" id="arena-status" role="status"></p>
       <div class="cmp-grid" id="cmp-grid"></div>
-      <div id="cmp-empty" role="status"></div>
+      <div id="cmp-empty"></div>
       <div id="arena-add"></div>
     </section>
     <cq-footer></cq-footer>

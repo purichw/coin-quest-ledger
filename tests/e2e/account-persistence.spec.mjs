@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { boardSettingsTrigger } from './helpers/coin-quest-helpers.mjs';
 
 async function capturePlayer(page, path) {
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
@@ -177,7 +178,7 @@ test('Board settings uses a local skeleton then error and retry for its board li
       : original(action, values);
     window.restoreSettingsRead = () => { PointyFirebase.partyLedger = original; };
   });
-  await page.locator('.board-banner-actions [data-action="settings"]').click();
+  await boardSettingsTrigger(page).click();
   await page.locator('[data-settings-nav="board"]').click();
   await expect(page.locator('#bs-owned .cq-skeleton')).toBeVisible();
   await expect(page.locator('[data-first-load]')).toHaveCount(0);

@@ -544,20 +544,36 @@
   <cq-player-header></cq-player-header>
 
   <main class="page board-page">
-    <nav class="board-breadcrumb" aria-label="Breadcrumb"><a href="/trip/" data-board-entry-link>⌂ Party Ledger</a><span aria-hidden="true">›</span><span data-board-name></span></nav>
+    <nav class="board-breadcrumb" aria-label="Breadcrumb"><a href="/trip/" data-board-entry-link><span data-board-icon="home"></span>Party Ledger</a><span aria-hidden="true">›</span><span data-board-name></span></nav>
     <section class="board-banner">
-      <div class="board-banner-actions">
-        <button class="btn-ghost" id="share-btn" data-action="share-trip" data-board-label="share"></button>
-        <button class="btn-ghost" data-action="settings" data-board-label="settings"></button>
-        <button class="btn-ghost" data-action="quest-board" data-board-label="history"></button>
+      <div class="board-banner-art cq-game-banner">
+        <div class="board-banner-identity">
+          <span class="board-type" data-board-label="trip"></span>
+          <div class="board-banner-title cq-game-banner-title">
+            <h1>
+              <button id="trip-name-display" class="camp-name" type="button" data-action="edit-trip-name"></button>
+              <input id="trip-name-input" class="camp-edit" maxlength="80" aria-label="Board name" />
+              <span class="board-edit-mark" data-board-icon="write" aria-hidden="true"></span>
+            </h1>
+          </div>
+          <div class="board-banner-description cq-game-banner-description">
+            <div id="board-metadata" class="board-metadata"></div>
+            <p data-board-label="tagline"></p>
+          </div>
+        </div>
+        <div class="cq-game-banner-actions board-banner-actions">
+          <button type="button" class="btn-ghost" id="share-btn" data-action="share-trip" data-board-label="share"></button>
+          <button type="button" class="btn-ghost" data-action="settings" data-board-label="settings"></button>
+          <button type="button" class="btn-ghost" data-action="quest-board" data-board-label="history"></button>
+        </div>
+        <div class="board-banner-summary">
+          <div class="board-total">
+            <span data-board-label="total"></span><strong id="party-total">฿0</strong>
+            <span class="board-total-spark board-total-spark-start" data-board-icon="sparkles" aria-hidden="true"></span>
+            <span class="board-total-spark board-total-spark-end" data-board-icon="sparkles" aria-hidden="true"></span>
+          </div>
+        </div>
       </div>
-      <div class="board-intro">
-        <span class="board-type" data-board-label="trip"></span>
-        <h1><button id="trip-name-display" class="camp-name" data-action="edit-trip-name"></button><span class="board-edit-mark" aria-hidden="true">✎</span><input id="trip-name-input" class="camp-edit" maxlength="80" aria-label="Board name" /></h1>
-        <div id="board-metadata" class="board-metadata"></div>
-        <p data-board-label="tagline"></p>
-      </div>
-      <div class="board-total"><span data-board-label="total"></span><strong id="party-total">฿0</strong></div>
     </section>
     <div id="save-status" role="status"></div>
     <section class="panel ledger-access" id="ledger-access" hidden></section>
@@ -577,9 +593,10 @@
     <section class="panel" id="entry-section">
       <div class="panel-head">
         <h2 class="panel-title" id="entry-title">📜</h2>
-        <div class="seg">
-          <button id="entry-form-btn" data-entry-mode="form" data-i18n="quest_form">ฟอร์มเควส</button>
-          <button id="entry-quick-btn" data-entry-mode="quick" data-i18n="quick_strike">โจมตีเร็ว</button>
+        <button class="board-entry-toggle" type="button" data-board-entry-toggle aria-controls="entry-details" aria-expanded="false"><span data-board-icon="chevron"></span></button>
+        <div class="seg board-entry-modes">
+          <button id="entry-quick-btn" type="button" data-entry-mode="quick" data-board-label="quickForm"></button>
+          <button id="entry-form-btn" type="button" data-entry-mode="form" data-board-label="fullForm"></button>
         </div>
       </div>
       <div id="entry-body"></div>
@@ -587,22 +604,20 @@
     </section>
       <section class="panel" id="settle-panel">
         <div class="panel-head">
-          <h2 class="panel-title"><button class="board-disclosure" type="button" data-board-collapse="board-settle-content" aria-expanded="true"><span class="board-heading-icon" data-board-icon="compare"></span><span data-board-label="settlement"></span><span class="board-chevron" aria-hidden="true">⌃</span></button></h2>
+          <h2 class="panel-title"><button class="board-disclosure" type="button" data-board-collapse="board-settle-content" aria-expanded="true"><span class="board-heading-icon" data-board-icon="compare"></span><span data-board-label="settlement"></span><span class="board-chevron" data-board-icon="chevron"></span></button></h2>
+          <div class="seg">
+            <button id="settle-list-btn" type="button" data-settle-view="list" data-i18n="list_view">รายการ</button>
+            <button id="settle-map-btn" type="button" data-settle-view="map" data-i18n="map_view">แผนผัง</button>
+          </div>
         </div>
         <button type="button" class="board-preview" id="board-settle-preview" data-board-collapse="board-settle-content" aria-expanded="true"></button>
-        <div id="board-settle-content">
-          <div class="seg">
-            <button id="settle-list-btn" data-settle-view="list" data-i18n="list_view">รายการ</button>
-            <button id="settle-map-btn" data-settle-view="map" data-i18n="map_view">แผนผัง</button>
-          </div>
-        <div id="settle-body"></div>
-        </div>
+        <div id="board-settle-content"><div id="settle-body"></div></div>
       </section>
     </div>
     </div>
     <section class="panel board-log" id="board-log-panel">
       <div class="panel-head">
-        <h2 class="panel-title"><button class="board-disclosure" type="button" data-board-collapse="board-log-content" aria-expanded="true"><span class="board-heading-icon" data-board-icon="scroll"></span><span data-board-label="log"></span> <span class="count-pill" id="expense-count">0</span><span class="board-chevron" aria-hidden="true">⌃</span></button></h2>
+        <h2 class="panel-title"><button class="board-disclosure" type="button" data-board-collapse="board-log-content" aria-expanded="true"><span class="board-heading-icon" data-board-icon="scroll"></span><span data-board-label="log"></span> <span class="count-pill" id="expense-count">0</span><span class="board-chevron" data-board-icon="chevron"></span></button></h2>
       </div>
       <button type="button" class="board-preview" id="board-log-preview" data-board-collapse="board-log-content" aria-expanded="true"></button>
       <div id="board-log-content">
@@ -611,7 +626,7 @@
         <div class="board-log-footer"><button class="btn-ghost xs" data-action="export-excel" data-i18n="btn_export">📤 Export Excel</button><button class="btn-ghost xs danger" data-action="clear-expenses" data-i18n="clear_log">ล้างบันทึกนี้</button><button class="btn-ghost xs" data-action="new-trip" data-i18n="new_trip_quest">ออกเดินทางใหม่</button></div>
       </div>
     </section>
-    <aside class="board-sticky" aria-label="Board actions"><button type="button" class="board-add-shortcut" data-board-add><span aria-hidden="true">＋</span><span data-board-label="add"></span></button></aside>
+    <aside class="board-sticky" aria-label="Board actions"><button type="button" class="board-add-shortcut" data-board-add><span data-board-icon="plus"></span><span data-board-label="add"></span></button></aside>
     <cq-footer></cq-footer>
   </main>
 
@@ -620,6 +635,7 @@
   <button class="settings-fab" type="button" data-action="settings" aria-label="Settings" title="Settings">⚙</button>
   <div id="app-overlays"></div>
   <dialog id="ledger-review" class="ledger-review" aria-labelledby="ledger-review-title"></dialog>
+  <dialog id="board-guide" class="board-guide" aria-labelledby="board-guide-title"></dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>

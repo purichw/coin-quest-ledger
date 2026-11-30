@@ -968,9 +968,9 @@ function renderDebtDashboard(addPanel) {
   const completeForecast = !sim.never && !sim.excluded;
   const monthly = live.reduce((sum, d) => sum + (d.payMode === 'adhoc' ? 0 : Number(d.payment || 0)), 0);
   const stat = (icon, value, label) => `<div class="hoard-stat"><span class="hs-icon">${icon}</span><strong class="hs-val">${value}</strong><span class="hs-lab">${label}</span></div>`;
-  return `<div class="hoard-bar">${stat('🐉', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat(debtIcon('trophy'), live.length, debtCopy('มังกรที่ยังอยู่', 'Active dragons'))}${stat('📜', S.dragons.filter(d => d.slain).length, tt('dd_slain_count'))}${stat(debtIcon('shield'), completeForecast ? sim.months : '—', `${tt('dd_free_in')} · ${tt('dd_months')}`)}</div>
+  return `<div class="debt-summary cq-game-banner-summary"><div class="hoard-bar">${stat('🐉', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat(debtIcon('trophy'), live.length, debtCopy('มังกรที่ยังอยู่', 'Active dragons'))}${stat('📜', S.dragons.filter(d => d.slain).length, tt('dd_slain_count'))}${stat(debtIcon('shield'), completeForecast ? sim.months : '—', `${tt('dd_free_in')} · ${tt('dd_months')}`)}</div></div>
     ${ACCRUAL_NOTE ? `<div class="accrual-note">🔥 ${tt(ACCRUAL_NOTE.days ? 'dd_accrued_days' : 'dd_accrued', { n: ACCRUAL_NOTE.n, amt: money(ACCRUAL_NOTE.added) })}</div>` : ''}
-    <div class="debt-actions"><button type="button" class="btn-primary add-dragon" onclick="openAddDragon()"><span aria-hidden="true">＋</span>${debtCopy('เพิ่มมังกรหนี้', 'Add a debt dragon')}</button><button class="btn-ghost debt-strategy-button" onclick="openDebtStrategy()">${debtIcon('swords')} ${debtCopy('กลยุทธ์และจำลอง', 'Strategy & simulation')}</button>${renderDebtSettingsButton()}</div>
+    <div class="debt-actions"><button class="btn-ghost debt-strategy-button" onclick="openDebtStrategy()">${debtIcon('swords')} ${debtCopy('กลยุทธ์และจำลอง', 'Strategy & simulation')}</button>${renderDebtSettingsButton()}</div>
     ${addPanel}
     ${renderLair()}
     <div class="debt-support">${debtDisclosure('finance', `${debtIcon('scroll')} ${debtCopy('ภาพรวมการเงิน', 'Financial overview')}`, `<div class="finance-stats">${stat('', money(totalDebt), debtCopy('ยอดหนี้คงเหลือ', 'Outstanding balance'))}${stat('', completeForecast ? money(sim.interest) : '—', tt('dd_interest_ahead'))}${stat('', money(monthly), debtCopy('ยอดจ่ายต่อเดือน', 'Monthly payments'))}${stat('', completeForecast ? `${sim.months} ${tt('dd_months')}` : '—', `${tt('dd_debt_free_by')} ${completeForecast ? debtFreeLabel(sim.months) : '—'}`)}</div>${renderRecordPanel()}`)}${debtDisclosure('slayer', `${debtIcon('swords')} ${tt('dd_slayer')}`, renderSlayerPanel())}</div>
@@ -1000,15 +1000,16 @@ function renderAll(shouldSave = true) {
     DEBT_SORT = 'added';
   }
   const addPanel = ADD_OPEN ? `<section class="panel debt-add-panel" aria-label="${h(tt('dd_new'))}"><h2 class="panel-title">${tt('dd_new')}</h2>${renderDragonForm(ADD_FORM_DRAFT, 'add')}</section>` : '';
-  document.getElementById('app').innerHTML = `<section class="debt-hero">
-    <div class="debt-hero-heading">
-      ${firstRun ? `<img class="banner-crest debt-banner-crest" src="/assets/debt-reference/banner-crest.webp" width="64" height="64" alt="">` : '<span class="banner-crest" aria-hidden="true">🐉</span>'}
-      <div>
-        <h1 class="banner-title" aria-label="${h(tt('dd_title'))}">Debt Dragon</h1>
-        <p class="banner-sub">${debtCopy('ปราบมังกรทีละก้อน', 'Face your debts.')} <span>${debtCopy('เพื่ออิสรภาพทางการเงินของคุณ', 'One step closer to freedom.')}</span></p>
-      </div>
+  document.getElementById('app').innerHTML = `<section class="debt-hero cq-game-banner${firstRun ? '' : ' cq-game-banner--with-summary'}">
+    <div class="cq-game-banner-title">
+      <img class="cq-game-banner-icon" src="/assets/debt-reference/banner-crest.webp" width="40" height="40" alt="">
+      <h1 aria-label="${h(tt('dd_title'))}">Debt Dragon</h1>
     </div>
-    <p class="debt-hero-note">${debtIcon('shield')}<span>${debtCopy('หนี้ไม่ใช่จุดจบ', 'One payment at a time.')}<small>${debtCopy('แต่คือมังกรที่เราเอาชนะได้', 'Every dragon can be defeated.')}</small></span></p>
+    <p class="cq-game-banner-description">${debtCopy('ปราบมังกรทีละก้อน เพื่ออิสรภาพทางการเงินของคุณ', 'Face your debts. One step closer to freedom.')}</p>
+    <div class="cq-game-banner-actions">
+      <p class="debt-hero-note">${debtIcon('shield')}<span>${debtCopy('หนี้ไม่ใช่จุดจบ', 'One payment at a time.')}<small>${debtCopy('แต่คือมังกรที่เราเอาชนะได้', 'Every dragon can be defeated.')}</small></span></p>
+      ${firstRun ? '' : `<button type="button" class="btn-primary add-dragon" onclick="openAddDragon()"><span aria-hidden="true">＋</span>${debtCopy('เพิ่มมังกรหนี้', 'Add a debt dragon')}</button>`}
+    </div>
   </section>
   <div class="debt-workspace">
     ${firstRun ? renderDebtFirstRun(addPanel) : renderDebtDashboard(addPanel)}

@@ -3,14 +3,20 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const routes = [
-  ['home', '/?test=1', '.home-hero'],
-  ['split-entry', '/trip/?test=1', '.be-hero'],
-  ['split-board', '/trip/?id=9001&test=1', '.board-banner'],
-  ['debt', '/debt/?test=1', '.debt-hero'],
-  ['treasury', '/treasury/?test=1', '.treasury-hero'],
-  ['price', '/?view=compare&test=1', '.arena-hero'],
-  ['character', '/character/?id=1111&test=1', '.banner'],
+  ['home', '/?test=1', '.home-hero', 'tavern-banner.webp', 'tavern-mobile.webp'],
+  ['split-entry', '/trip/?test=1', '.be-hero', 'village-dusk.webp'],
+  ['split-board', '/trip/?id=9001&test=1', '.board-banner', 'village-dusk.webp'],
+  ['debt', '/debt/?test=1', '.debt-hero', 'valley-dragon.webp'],
+  ['treasury', '/treasury/?test=1', '.treasury-hero', 'castle-banner.webp', 'castle-banner-mobile.webp'],
+  ['price', '/?view=compare&test=1', '.arena-hero', 'market-banner.webp', 'market-banner-mobile.webp'],
+  ['character', '/character/?id=1111&test=1', '.banner', 'forest-valley.webp'],
 ];
+const viewports = [
+  { width: 1440, frame: 1192, banner: 260, variants: { 'split-board': 230, treasury: 270, character: 266 } },
+  { width: 768, frame: 736, banner: 220, variants: { 'split-board': 194, treasury: 249, price: 228, character: 210 } },
+  { width: 390, frame: 366, banner: 234, variants: { 'split-board': 190, treasury: 197 } },
+];
+const compactGames = new Set(['split-board', 'treasury', 'price']);
 async function fixture(page) {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('consistency-fixture')) return;
@@ -24,7 +30,7 @@ async function fixture(page) {
   });
 }
 
-for (const width of [1440,768,390]) test(`Shared player shell and module families at ${width}px`, async ({page}) => {
+for (const { width, frame, banner, variants } of viewports) test(`Shared player shell and module families at ${width}px`, async ({page}) => {
   test.setTimeout(90_000);
   await fixture(page);
   await page.setViewportSize({width,height:width===390?844:1000});
@@ -33,7 +39,7 @@ for (const width of [1440,768,390]) test(`Shared player shell and module familie
   await fs.mkdir(dir,{recursive:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const metrics=[];
-  for (const [name,url,hero] of routes) {
+  for (const [name,url,hero,art,mobileArt] of routes) {
     await page.goto(url);
     await expect(page.locator(hero)).toBeVisible();
     await expect(page.locator('[data-first-load]')).toHaveCount(0);
@@ -43,28 +49,46 @@ for (const width of [1440,768,390]) test(`Shared player shell and module familie
       await expect(page.locator('cq-player-header .cq-brand')).toHaveText('Coin Quest Ledger');
       await expect(page.locator('.cq-nav a')).toHaveCount(5);
       await expect(page.locator('cq-footer:visible .cq-footer strong')).toHaveText('Coin Quest Ledger');
-      const background=await page.locator(hero).evaluate(el=>getComputedStyle(el).backgroundImage);
-      expect(background,name+' artwork').toContain(name.startsWith('split')?'village-dusk.webp':name==='character'?'forest-valley.webp':name==='debt'?'valley-dragon.webp':name==='treasury'?'castle-banner.webp':name==='price'?'market-banner.webp':'tavern-');
+      const scenic = page.locator(name === 'split-board' ? '.board-banner-art' : hero);
+      const background = await scenic.evaluate(el => getComputedStyle(el).backgroundImage);
+      expect(background, name + ' artwork').toContain(width === 390 && mobileArt ? mobileArt : art);
       const header = await page.locator('.topbar').boundingBox();
       expect(header.y,name+' header starts at viewport top').toBe(0);
-      metrics.push({name,headerHeight:header.height,hero:await page.locator(hero).boundingBox()});
-      if (width===390) {
+      const bounds = await scenic.boundingBox();
+      const fullBleed = width === 390 && compactGames.has(name);
+      expect(Math.abs(bounds.width - (fullBleed ? width : frame)), name + ' scenic width').toBeLessThanOrEqual(2);
+      expect(Math.abs(bounds.x + bounds.width / 2 - width / 2), name + ' scenic center').toBeLessThanOrEqual(1);
+      const minimum = variants[name] ?? banner;
+      expect(bounds.height, name + ' scenic height').toBeGreaterThanOrEqual(minimum - 1);
+      expect(bounds.height, name + ' scenic height').toBeLessThanOrEqual(minimum + 36);
+
+      const compactMenu = width === 390 || (width === 768 && compactGames.has(name));
+      metrics.push({ name, headerHeight: header.height, compactMenu, hero: bounds });
+      if (compactMenu) {
+        await expect(page.locator('.cq-nav')).toBeHidden();
         await page.locator('.tb-burger').click();
         await expect(page.getByRole('dialog',{name:'Coin Quest Ledger'})).toBeVisible();
         await expect(page.locator('[data-mm-tab]')).toHaveCount(5);
         await page.keyboard.press('Escape');
         await expect(page.locator('.tb-burger')).toBeFocused();
+      } else {
+        await expect(page.locator('.cq-nav')).toBeVisible();
+        await expect(page.locator('.tb-burger')).toBeHidden();
       }
     }
     await page.screenshot({path:path.join(dir,`${before?'before':'after'}-${name}-${width}.png`),fullPage:true});
   }
   if (!before) {
     await fs.writeFile(path.join(dir,`metrics-${width}.json`),JSON.stringify(metrics,null,2));
-    expect(new Set(metrics.map(m=>m.headerHeight)).size).toBe(1);
-    const widths=metrics.map(m=>m.hero.width);
-    expect(Math.max(...widths)-Math.min(...widths),'shared scenic frame').toBeLessThanOrEqual(2);
-    const gameHeights=metrics.filter(m=>m.name!=='character').map(m=>m.hero.height);
-    expect(Math.max(...gameHeights)-Math.min(...gameHeights),'shared banner size').toBeLessThanOrEqual(2);
+    for (const compactMenu of [true, false]) {
+      const heights = metrics.filter(m => m.compactMenu === compactMenu).map(m => m.headerHeight);
+      expect(new Set(heights).size, 'shared header height for the same navigation layout').toBeLessThanOrEqual(1);
+    }
+    if (width === 768) {
+      const compact = metrics.find(m => m.compactMenu);
+      const standard = metrics.find(m => !m.compactMenu);
+      expect(compact.headerHeight, 'single-row tablet header').toBeLessThan(standard.headerHeight);
+    }
   }
   expect(errors).toEqual([]);
 });

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { boardSettingsTrigger } from './helpers/coin-quest-helpers.mjs';
 
 const qa = path.resolve('docs/board-settings-2026-10-14/qa');
 async function seed(page, { locked = false, longName = false, empty = false } = {}) {
@@ -26,7 +27,7 @@ async function seed(page, { locked = false, longName = false, empty = false } = 
 async function open(page) {
   await page.goto('/trip/?id=9001&test=1');
   await expect(page.locator('#trip-name-display')).toContainText('เชียงใหม่');
-  await page.locator('.board-banner-actions [data-action="settings"]').click();
+  await boardSettingsTrigger(page).click();
   await expect(page.locator('.bs-dialog')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
@@ -63,7 +64,7 @@ for (const width of [1440, 768, 390]) test(`Board settings responsive compositio
   await expect(page.locator('#bs-general')).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(page.locator('.bs-dialog')).toHaveCount(0);
-  await expect(page.locator('.board-banner-actions [data-action="settings"]')).toBeFocused();
+  await expect(boardSettingsTrigger(page)).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -82,8 +83,8 @@ test('Board settings preserves ID drafts, persists preferences and restores keyb
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dungeon');
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('pointy_test_trip_9001')).settings.accent)).toBe('#6d5ae0');
   await page.keyboard.press('Escape');
-  await expect(page.locator('.board-banner-actions [data-action="settings"]')).toBeFocused();
-  await page.reload(); await page.locator('.board-banner-actions [data-action="settings"]').click();
+  await expect(boardSettingsTrigger(page)).toBeFocused();
+  await page.reload(); await boardSettingsTrigger(page).click();
   await expect(page.getByRole('switch', { name: 'สเตตัสเกม', exact: true })).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('button', { name: 'ม่วง', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'ดันเจียน', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -142,7 +143,7 @@ test('Board settings long names, dark theme and English stay within mobile dialo
   await page.getByRole('button', { name: 'ดันเจียน', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.locator('.cq-lang-compact').click();
-  await page.locator('.board-banner-actions [data-action="settings"]').click();
+  await boardSettingsTrigger(page).click();
   await expect(page.locator('#bs-title')).toContainText('Board settings');
   expect(await page.locator('.bs-content').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await capture(page, 'settings-mobile-dark-en.png');

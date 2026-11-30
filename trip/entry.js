@@ -45,7 +45,13 @@
     document.getElementById('app-overlays').innerHTML = '';
     main.className = 'page be-page';
     const home = TEST_MODE ? '/?test=1' : '/';
-    main.innerHTML = `<section class="be-hero"><div class="be-hero-content"><div class="be-crest"><img src="/assets/home-reference/crest.webp" alt=""></div><h1>${text('แบ่งค่าใช้จ่าย', 'Split Expenses')}</h1><p>${text('สร้างบอร์ดใหม่หรือเข้าร่วมบอร์ดที่มีอยู่', 'Create a board or join your friends')}<br><span>${text('จัดการค่าใช้จ่ายกับเพื่อน ร่วมเดินทางไปด้วยกัน', 'Share expenses. Enjoy the journey together.')}</span></p></div></section>
+    main.innerHTML = `<section class="be-hero cq-game-banner">
+        <div class="cq-game-banner-title">
+          <img class="cq-game-banner-icon" src="/assets/home-reference/crest.webp" width="40" height="40" alt="">
+          <h1>${text('แบ่งค่าใช้จ่าย', 'Split Expenses')}</h1>
+        </div>
+        <p class="cq-game-banner-description">${text('สร้างบอร์ดใหม่หรือเข้าร่วมบอร์ดที่มีอยู่ — จัดการค่าใช้จ่ายกับเพื่อน ร่วมเดินทางไปด้วยกัน', 'Create a board or join your friends. Share expenses and enjoy the journey together.')}</p>
+      </section>
       <div class="be-content"><nav class="be-breadcrumb" aria-label="${text('เส้นทางนำทาง', 'Breadcrumb')}"><a href="${home}">${icon('home')}${text('หน้าหลัก', 'Home')}</a>${icon('arrow')}<span aria-current="page">${text('แบ่งค่าใช้จ่าย', 'Split Expenses')}</span></nav>
       <div class="be-grid"><div class="be-primary"><div class="be-tabs" role="tablist" aria-label="${text('สร้างหรือเข้าร่วมบอร์ด', 'Create or join a board')}">${['new', 'join'].map(mode => `<button type="button" id="be-tab-${mode}" role="tab" aria-selected="${state.mode === mode}" aria-controls="be-panel" tabindex="${state.mode === mode ? 0 : -1}" data-board-mode="${mode}" ${state.busy ? 'disabled' : ''}>${art(mode === 'new' ? 'camp' : 'key')}<span><strong>${mode === 'new' ? text('สร้างบอร์ดใหม่', 'Create a board') : text('เข้าร่วมบอร์ด', 'Join a board')}</strong><small>${mode === 'new' ? text('เริ่มต้นทริปใหม่กับเพื่อน', 'Start a new trip with friends') : text('ใช้รหัส 4 หลักเพื่อเข้าร่วม', 'Enter a 4-digit code')}</small></span></button>`).join('')}</div>
       <div id="be-panel" role="tabpanel" aria-labelledby="be-tab-${state.mode}">${state.mode === 'new' ? `<section class="be-card be-create"><h2>${art('camp')}${text('ตั้งชื่อบอร์ดของคุณ', 'Name your board')}</h2><form id="be-create-form" novalidate><label for="bc-board-name">${text('ชื่อบอร์ด / ชื่อทริป', 'Board / trip name')} <span class="be-required">*</span></label><input id="bc-board-name" type="text" maxlength="80" required value="${h(state.name)}" placeholder="${h(t('bd_new_name_ph'))}" aria-describedby="be-owner-help be-create-error" ${state.busy ? 'disabled' : ''}>

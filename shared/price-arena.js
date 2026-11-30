@@ -3,6 +3,13 @@ const ITEM_ICONS = window.ITEM_ICON_IDS || window.ITEM_ICONS || ["🥛","🧴","
 const UNIT_GROUPS = PointyLogic.UNIT_GROUPS;
 const BASE_UNITS = ['ml', 'g', 'm', 'ชิ้น'];
 const UNIT_ALIAS = PointyLogic.UNIT_ALIAS;
+const ARENA_STARTERS = {
+  potion: { art: 'potion', label: ['ไอเทมยา', 'Potions'], examples: ['ยาฟื้นฟู, น้ำยา', 'Healing potions, elixirs'], name: ['ยาฟื้นฟู', 'Healing potion'], unit: 'ml' },
+  meal: { art: 'ingredients', label: ['วัตถุดิบทำอาหาร', 'Ingredients'], examples: ['เนื้อ, ผัก, เครื่องเทศ', 'Meat, vegetables, spices'], name: ['เนื้อวัว', 'Beef'], unit: 'g' },
+  gem: { art: 'materials', label: ['วัสดุคราฟต์', 'Craft materials'], examples: ['แร่, อัญมณี, หนัง', 'Ore, gems, leather'], name: ['คริสตัล', 'Crystal'], unit: 'ชิ้น' },
+  book: { art: 'recipes', label: ['หนังสือ / สูตร', 'Books / Recipes'], examples: ['สูตรคราฟต์, สกิล', 'Crafting recipes, skills'], name: ['หนังสือสูตรคราฟต์', 'Crafting recipe book'], unit: 'ชิ้น' },
+  sack: { art: 'supplies', label: ['ของใช้ทั่วไป', 'General supplies'], examples: ['อุปกรณ์, ของตกแต่ง', 'Equipment, decorations'], name: ['อุปกรณ์เดินทาง', 'Travel gear'], unit: 'ชิ้น' }
+};
 const RARITY = {
   legendary: { th: "ในตำนาน", en: "Legendary", hue: 42, glyph: "👑" },
   epic: { th: "หายาก", en: "Epic", hue: 285, glyph: "💎" },
@@ -48,10 +55,14 @@ function q(s) { return JSON.stringify(String(s ?? '')).replace(/"/g, '&quot;'); 
 function itemIconId(value) { return window.migrateItemIcon ? window.migrateItemIcon(value) : (value || ITEM_ICONS[0]); }
 function itemIconMarkup(value, size = 30, className = '') {
   const icon = itemIconId(value);
+  if (Object.hasOwn(ARENA_STARTERS, icon)) {
+    return `<img class="arena-category-art ${className}" src="${window.CoinQuestStarterArt[ARENA_STARTERS[icon].art]}" width="${size}" height="${size}" alt="">`;
+  }
   return window.questIconSvg ? window.questIconSvg(icon, size, className) : h(icon);
 }
 function itemIconLabel(value) {
   const icon = itemIconId(value);
+  if (Object.hasOwn(ARENA_STARTERS, icon)) return words(...ARENA_STARTERS[icon].label);
   return window.iconLabel ? window.iconLabel(icon, LANG || 'th') : '';
 }
 function isTestMode() {
@@ -73,6 +84,7 @@ function withTestParam(href) {
 }
 function updateView(push) {
   const compare = activeView === 'compare';
+  document.body.toggleAttribute('data-price-arena', compare);
   document.getElementById('home-view').hidden = compare;
   document.getElementById('compare-view').hidden = !compare;
   document.title = compare ? 'Coin Quest Ledger — ' + t('cmp_title') : 'Coin Quest Ledger';
@@ -166,23 +178,41 @@ function render() {
   const focusId = focused?.id;
   const selection = focused?.selectionStart;
   document.getElementById('arena-hero').innerHTML = `
-    <button class="btn-ghost arena-help" onclick="openArenaHelp()">${arenaIcon('shield')}${words('วิธีใช้งาน', 'How to play')}</button>
-    <div class="arena-crest" aria-hidden="true">${arenaIcon('compare')}</div>
-    <h1>${t('cmp_title')}</h1><p>${words('ตามหาดีลในตำนาน — ของชิ้นเดียวกัน ตัวเลือกไหนคุ้มสุด?', 'Find a legendary deal. Same item, which offer wins?')}</p>
-    <button class="btn-primary arena-new" onclick="openProduct()"><span aria-hidden="true">＋</span>${words('เพิ่มสินค้า', 'Add product')}</button>`;
+    <div class="cq-game-banner-title">
+      <span class="cq-game-banner-icon arena-crest" aria-hidden="true">${arenaIcon('compare')}</span>
+      <h1>${t('cmp_title')}</h1>
+    </div>
+    <p class="cq-game-banner-description">${words('ตามหาดีลในตำนาน — ของชิ้นเดียวกัน ตัวเลือกไหนคุ้มสุด?', 'Find a legendary deal. Same item, which offer wins?')}</p>
+    <div class="cq-game-banner-actions">
+      <button type="button" class="btn-ghost arena-help" onclick="openArenaInfo('help')">${arenaIcon('shield')}${words('วิธีใช้งาน', 'How to play')}</button>
+      <button type="button" class="btn-primary arena-new" onclick="openProduct()">${arenaIcon('plus')}${words('เพิ่มสินค้า', 'Add product')}</button>
+    </div>`;
   const activeCount = comparisons.filter(c => !c.archived).length;
   document.getElementById('arena-toolbar').innerHTML = `
     <div class="arena-filters" role="group" aria-label="${words('สถานะสินค้า', 'Product status')}">
-      ${[['all', words('ทั้งหมด','All'), comparisons.length], ['active',words('กำลังเทียบ','Active'),activeCount],['archived',words('เก็บแล้ว','Archived'),comparisons.length-activeCount]].map(([id,label,count]) => `<button id="arena-filter-${id}" type="button" aria-pressed="${arenaFilter === id}" onclick="arenaFilter=${q(id)};render()">${label}<span>${count}</span></button>`).join('')}
+      ${[['all', words('ทั้งหมด','All'), comparisons.length], ['active',words('กำลังเทียบ','Active'),activeCount],['archived',words('เก็บแล้ว','Archived'),comparisons.length-activeCount]].map(([id,label,count]) => `<button id="arena-filter-${id}" type="button" aria-pressed="${arenaFilter === id}" onclick="selectArenaFilter(${q(id)})">${label}<span>${count}</span></button>`).join('')}
     </div>
-    <label class="arena-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input id="arena-query" type="search" value="${h(arenaQuery)}" placeholder="${words('ค้นหาสินค้า...', 'Search products...')}" aria-label="${words('ค้นหาสินค้า', 'Search products')}" oninput="arenaQuery=this.value;render()"></label>
-    <select id="arena-sort" class="select" aria-label="${words('เรียงสินค้า', 'Sort products')}" onchange="arenaSort=this.value;render()">${[['latest',words('ล่าสุด','Latest')],['name',words('ชื่อสินค้า','Product name')],['saving',words('ประหยัดสูงสุด','Best saving')]].map(([value,label]) => `<option value="${value}" ${arenaSort === value ? 'selected' : ''}>${words('เรียงตาม: ','Sort: ')}${label}</option>`).join('')}</select>`;
-  const visible = comparisons.filter(c => (arenaFilter === 'all' || (arenaFilter === 'archived' ? c.archived : !c.archived)) && c.name.toLocaleLowerCase().includes(arenaQuery.trim().toLocaleLowerCase()));
+    <div class="arena-tools">
+      <label class="arena-search">${arenaIcon('search')}<input id="arena-query" type="search" value="${h(arenaQuery)}" placeholder="${words('ค้นหาสินค้า…', 'Search…')}" aria-label="${words('ค้นหาสินค้า', 'Search products')}" oninput="arenaQuery=this.value;render()"></label>
+      <div class="arena-sort-control">
+        <select id="arena-sort" class="select" aria-label="${words('เรียงสินค้า', 'Sort products')}" onchange="arenaSort=this.value;render()">
+          ${[['latest',words('ล่าสุด','Latest')],['name',words('ชื่อสินค้า','Product name')],['saving',words('ประหยัดสูงสุด','Best saving')]].map(([value,label]) => `<option value="${value}" ${arenaSort === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+        ${arenaIcon('chevron')}<span aria-hidden="true">${words('เรียงตาม:', 'Sort:')}</span>
+      </div>
+    </div>`;
+  const query = arenaQuery.trim().toLocaleLowerCase();
+  const visible = comparisons.filter(c => (arenaFilter === 'all' || (arenaFilter === 'archived' ? c.archived : !c.archived)) && c.name.toLocaleLowerCase().includes(query));
   if (arenaSort === 'name') visible.sort((a,b) => a.name.localeCompare(b.name, locale()));
   if (arenaSort === 'saving') visible.sort((a,b) => (rankOffers(b.offers,b)[0]?.savePct || 0) - (rankOffers(a.offers,a)[0]?.savePct || 0));
   document.getElementById('cmp-grid').innerHTML = visible.map(renderCard).join('');
-  document.getElementById('cmp-empty').innerHTML = visible.length ? '' : `<div class="empty">${arenaIcon('compare')}<strong>${arenaQuery ? words('ไม่พบสินค้าที่ค้นหา', 'No matching products') : words('ยังไม่มีสินค้าในรายการนี้', 'No products in this list yet')}</strong><span>${words('เพิ่มสินค้าเพื่อเริ่มหาดีลที่คุ้มที่สุด', 'Add a product to find your best deal.')}</span>${arenaQuery ? `<button class="btn-ghost" onclick="arenaQuery='';render()">${words('ล้างคำค้น', 'Clear search')}</button>` : ''}</div>`;
-  document.getElementById('arena-add').innerHTML = renderAddCard();
+  const status = document.getElementById('arena-status');
+  const resultText = query && !visible.length
+    ? words('ไม่พบสินค้าที่ค้นหา', 'No matching products')
+    : words(`แสดงสินค้า ${visible.length} รายการ`, `${visible.length} ${visible.length === 1 ? 'product' : 'products'} shown`);
+  if (status.textContent !== resultText) status.textContent = resultText;
+  document.getElementById('cmp-empty').innerHTML = visible.length ? '' : renderArenaEmpty(query);
+  document.getElementById('arena-add').innerHTML = visible.length ? renderAddCard() : '';
   renderArenaDialog();
   translatePage();
   if (focusId && document.getElementById(focusId)) {
@@ -191,6 +221,65 @@ function render() {
   }
 }
 function renderAll() { activeView === 'compare' ? render() : renderHome(); }
+function renderArenaStarters(showPreset = false) {
+  return `<div class="arena-starter-grid">${Object.entries(ARENA_STARTERS).map(([id, starter]) => `
+    <button class="arena-starter" type="button" onclick="openProduct(null,${q(id)})">
+      ${itemIconMarkup(id, 48)}
+      <span class="arena-starter-copy">
+        <strong>${words(...starter.label)}</strong>
+        <small>${showPreset ? words(...starter.name) : words('เช่น ', 'e.g. ') + words(...starter.examples)}</small>
+      </span>
+    </button>`).join('')}</div>`;
+}
+function renderArenaEmpty(query) {
+  if (query) {
+    return `<section class="arena-empty arena-empty-compact" aria-labelledby="arena-empty-title">
+      ${arenaIcon('search')}
+      <h2 id="arena-empty-title">${words('ไม่พบสินค้าที่ค้นหา', 'No matching products')}</h2>
+      <p>${words('ลองใช้คำค้นอื่น หรือล้างคำค้นเพื่อดูสินค้าในแท็บนี้', 'Try a different search or clear it to see the products in this tab.')}</p>
+      <button type="button" class="btn-ghost" onclick="clearArenaSearch()">${words('ล้างคำค้น', 'Clear search')}</button>
+    </section>`;
+  }
+  if (arenaFilter === 'archived') {
+    return `<section class="arena-empty arena-empty-compact" aria-labelledby="arena-empty-title">
+      ${arenaIcon('box')}
+      <h2 id="arena-empty-title">${words('ยังไม่มีสินค้าที่เก็บไว้', 'No archived products yet')}</h2>
+      <p>${words('สินค้าที่คุณเก็บจากรายการเปรียบเทียบจะแสดงที่นี่ และนำกลับมาเทียบต่อได้', 'Products you archive appear here, ready to restore when you need them.')}</p>
+      <button type="button" class="btn-ghost" onclick="selectArenaFilter('active')">${words('กลับไปกำลังเทียบ', 'Back to active products')}</button>
+    </section>`;
+  }
+  const firstProduct = comparisons.length === 0;
+  return `<section class="arena-empty" aria-labelledby="arena-empty-title">
+    <img class="arena-empty-art" src="/assets/price-reference/empty-market-scale-v2.webp" width="1120" height="511" alt="">
+    <h2 id="arena-empty-title">${words('ยังไม่มีสินค้าในรายการนี้', 'No products in this list yet')}</h2>
+    <p>${words('เริ่มเพิ่มสินค้าที่คุณอยากเปรียบเทียบราคา<br>เพื่อดูตัวเลือกจากหลายร้าน <span class="arena-empty-last-line">และค้นหาดีลที่คุ้มที่สุด</span>', 'Add a product to compare offers from different shops and find the best deal.')}</p>
+    <div class="arena-empty-actions">
+      <button type="button" class="btn-primary" onclick="openProduct()">${arenaIcon('plus')}${firstProduct ? words('เพิ่มสินค้าแรก', 'Add your first product') : words('เพิ่มสินค้า', 'Add product')}</button>
+      <button type="button" class="btn-ghost" onclick="openArenaInfo('help')">${arenaIcon('book')}${words('ดูวิธีใช้งาน', 'How to play')}</button>
+    </div>
+  </section>
+  <section class="arena-starters" aria-labelledby="arena-starters-title">
+    <div class="arena-starters-head">
+      ${arenaIcon('sparkles')}
+      <div class="arena-starters-copy">
+        <h2 id="arena-starters-title">${words('เริ่มต้นได้ไว', 'Quick start')}</h2>
+        <p>${words('เพิ่มสินค้าจากหมวดที่นิยมเปรียบเทียบ', 'Start with a category you often compare.')}</p>
+      </div>
+    </div>
+    ${renderArenaStarters()}
+    <button type="button" class="arena-examples-link" onclick="openArenaInfo('examples')">${words('ดูตัวอย่างทั้งหมด', 'See all examples')}${arenaIcon('chevron')}</button>
+  </section>`;
+}
+function clearArenaSearch() {
+  arenaQuery = '';
+  render();
+  document.getElementById('arena-query').focus({ preventScroll: true });
+}
+function selectArenaFilter(filter) {
+  arenaFilter = filter;
+  render();
+  document.getElementById('arena-filter-' + filter).focus({ preventScroll: true });
+}
 function renderCard(cmp) {
   const ranked = rankOffers(cmp.offers || [], cmp);
   const best = ranked.find(o => o.isBest);
@@ -201,12 +290,12 @@ function renderCard(cmp) {
       <span class="cmp-icon">${itemIconMarkup(cmp.icon || ITEM_ICONS[0], 32)}</span>
       <div class="cmp-id"><h2 class="cmp-name">${h(cmp.name)}</h2><div class="cmp-unit">${t('per_unit')} ${h(displayUnit(cmp.baseUnit))}${cmp.archived ? ` · ${words('เก็บแล้ว', 'Archived')}` : ''}</div></div>
       ${enough && best && best.savePct > 0 ? `<div class="cmp-save"><span class="cs-pct">−${best.savePct}%</span><span class="cs-lab">${t('cheaper_by')}</span></div>` : ''}
-      ${!cmp.archived ? `<button class="btn-ghost card-add-offer" onclick="openOffers(${q(cmp.id)})">＋ ${words('เพิ่มตัวเลือก', 'Add offer')}</button>` : `<button class="btn-ghost" onclick="restoreComparison(${q(cmp.id)})">${words('นำกลับมา', 'Restore')}</button>`}
+      ${!cmp.archived ? `<button type="button" class="btn-ghost card-add-offer" onclick="openOffers(${q(cmp.id)})">${arenaIcon('plus')}${words('เพิ่มตัวเลือก', 'Add offer')}</button>` : `<button type="button" class="btn-ghost" onclick="restoreComparison(${q(cmp.id)})">${words('นำกลับมา', 'Restore')}</button>`}
       <details class="card-menu"><summary aria-label="${words('จัดการสินค้า', 'Manage product')} ${h(cmp.name)}">${arenaIcon('more')}</summary><div>${!cmp.archived ? `<button onclick="openOffers(${q(cmp.id)})">${words('เพิ่มตัวเลือก', 'Add offer')}</button>` : ''}<button onclick="openProduct(${q(cmp.id)})">${words('แก้ไขสินค้า', 'Edit product')}</button>${!cmp.archived ? `<button onclick="deleteComparison(${q(cmp.id)})">${words('เก็บสินค้า', 'Archive product')}</button>` : ''}</div></details>
     </div>
     ${ranked.length ? `<div class="offer-list" id="offers-${h(cmp.id)}">${ranked.map((o, idx) => renderOffer(cmp, o, enough, bestPu, idx)).join('')}</div>` : `<div class="empty empty-offers">${t('no_offers')}</div>`}
     ${ranked.length > 1 ? `<button class="offer-disclosure" aria-expanded="${expandedProducts.has(cmp.id)}" aria-controls="offers-${h(cmp.id)}" onclick="toggleProductOffers(${q(cmp.id)},this)"><span>${expandedProducts.has(cmp.id) ? words('แสดงดีลแรก', 'Show top offer') : words('ดูตัวเลือกทั้งหมด', 'View all offers')} (${ranked.length})</span>${arenaIcon('chevron')}</button>` : ''}
-    ${!cmp.archived ? `<button class="btn-ghost card-add-bottom" onclick="openOffers(${q(cmp.id)})">＋ ${words('เพิ่มตัวเลือก', 'Add offer')}</button>` : ''}
+    ${!cmp.archived ? `<button type="button" class="btn-ghost card-add-bottom" onclick="openOffers(${q(cmp.id)})">${arenaIcon('plus')}${words('เพิ่มตัวเลือก', 'Add offer')}</button>` : ''}
   </article>`;
 }
 function renderOffer(cmp, offer, enough, bestPu, idx) {
@@ -304,12 +393,13 @@ function renderDraftSlot(cmp, slot, i, locked) {
   </div>`;
 }
 function renderAddCard() {
-  return `<button class="add-cmp" onclick="openProduct()"><span aria-hidden="true">＋</span>${words('เพิ่มสินค้าใหม่', 'Add a new product')}</button>`;
+  return `<button type="button" class="btn-ghost add-cmp" onclick="openProduct()">${arenaIcon('plus')}${words('เพิ่มสินค้าใหม่', 'Add a new product')}</button>`;
 }
 function renderProductForm() {
+  const icons = [...new Set([...Object.keys(ARENA_STARTERS), ...ITEM_ICONS])];
   return `<form class="add-cmp-open" onsubmit="event.preventDefault();addComparison()">
     <div class="add-item-row">
-      <div class="icon-picker"><button class="icon-btn" onclick="toggleItemIconPicker(event)" aria-label="${h(itemIconLabel(draftIcon) || t('item'))}">${itemIconMarkup(draftIcon, 34)}</button>${iconOpenFor === 'new' ? `<div class="icon-pop labeled">${ITEM_ICONS.map(ic => `<button class="icon-opt ${itemIconId(draftIcon) === itemIconId(ic) ? 'on' : ''}" onclick="draftIcon=${q(itemIconId(ic))};iconOpenFor=null;render()" title="${h(itemIconLabel(ic))}">${itemIconMarkup(ic, 36)}<span class="io-lab">${h(itemIconLabel(ic))}</span></button>`).join('')}</div>` : ''}</div>
+      <div class="icon-picker"><button class="icon-btn" onclick="toggleItemIconPicker(event)" aria-label="${h(itemIconLabel(draftIcon) || t('item'))}">${itemIconMarkup(draftIcon, 34)}</button>${iconOpenFor === 'new' ? `<div class="icon-pop labeled">${icons.map(ic => `<button class="icon-opt ${itemIconId(draftIcon) === itemIconId(ic) ? 'on' : ''}" onclick="draftIcon=${q(itemIconId(ic))};iconOpenFor=null;render()" title="${h(itemIconLabel(ic))}">${itemIconMarkup(ic, 36)}<span class="io-lab">${h(itemIconLabel(ic))}</span></button>`).join('')}</div>` : ''}</div>
         <label class="product-name-field"><span>${words('ชื่อสินค้า', 'Product name')}</span><input class="input" id="new-name" maxlength="80" value="${h(draftName)}" placeholder="${h(t('item_name_ph'))}" oninput="draftName=this.value"></label>
     </div>
     <div class="add-item-row">
@@ -414,11 +504,15 @@ function saveDraftOffers(cid) {
   saveState(); closeArenaDialog(); render(); focusProduct(cid); toast(t('offers_saved', { n: offers.length }));
 }
 function focusProduct(id) { document.querySelector(`[data-product-id="${CSS.escape(id)}"] .card-menu summary`)?.focus({ preventScroll: true }); }
-function openProduct(id = null) {
+function openProduct(id = null, starterId = null) {
   const product = comparisons.find(c => c.id === id);
-  arenaReturnFocus = document.activeElement;
+  const starter = Object.hasOwn(ARENA_STARTERS, starterId) ? ARENA_STARTERS[starterId] : null;
+  if (!arenaModal) arenaReturnFocus = document.activeElement;
   editProductId = product?.id || null;
-  draftName = product?.name || ''; draftUnit = product?.baseUnit || 'ml'; draftIcon = product?.icon || ITEM_ICONS[0]; iconOpenFor = null;
+  draftName = product?.name || (starter ? words(...starter.name) : '');
+  draftUnit = product?.baseUnit || starter?.unit || 'ml';
+  draftIcon = product?.icon || (starter ? starterId : ITEM_ICONS[0]);
+  iconOpenFor = null;
   arenaModal = 'product'; renderArenaDialog(); document.getElementById('new-name')?.focus();
 }
 function openOffers(id, offerId = null) {
@@ -431,13 +525,48 @@ function openOffers(id, offerId = null) {
   } else draftSlots[id] = [defaultDraft(product),defaultDraft(product)];
   arenaModal = id; renderArenaDialog(); document.getElementById(`draft-${id}-0-merchant`)?.focus();
 }
-function openArenaHelp() { arenaReturnFocus = document.activeElement; arenaModal = 'help'; renderArenaDialog(); }
+function openArenaInfo(view) {
+  if (!arenaModal) arenaReturnFocus = document.activeElement;
+  arenaModal = view;
+  renderArenaDialog();
+  document.querySelector('#arena-dialog .dialog-close').focus();
+}
+function renderArenaHelp() {
+  return `<ol class="arena-help-steps">
+    <li><strong>${words('เพิ่มสินค้าที่ต้องการเทียบ', 'Choose a product')}</strong><p>${words('เลือกหน่วยฐานเดียวกัน เช่น มล. กรัม เมตร หรือชิ้น', 'Choose a base unit: ml, grams, metres or pieces.')}</p></li>
+    <li><strong>${words('ใส่ราคาและปริมาณของแต่ละตัวเลือก', 'Enter each offer’s price and quantity')}</strong><p>${words('ใส่ราคาต่อหนึ่งแพ็กหรือหนึ่งชิ้น พร้อมขนาด ระบบรองรับหน่วยลิตร กิโลกรัม และโปรซื้อแถม', 'Enter the price and size of one pack or item. Litres, kilograms and buy-one-get-one offers are supported.')}</p></li>
+    <li><strong>${words('เลือกดีลที่คุ้มที่สุด', 'Compare the same unit')}</strong><p>${words('ราคาต่อหน่วยยิ่งน้อยยิ่งคุ้ม ส่วนลดเทียบกับตัวเลือกแพงที่สุดในสินค้านั้น ราคาซื้อแถมจะคิดปริมาณของแถมด้วย', 'A lower unit price is better. Savings compare against the most expensive offer for that product, including any free quantity.')}</p></li>
+  </ol>
+  <div class="form-actions">
+    <button type="button" class="btn-ghost" onclick="openArenaInfo('examples')">${words('ดูตัวอย่างทั้งหมด', 'See all examples')}</button>
+    <button type="button" class="btn-primary" onclick="closeArenaDialog()">${words('เข้าใจแล้ว', 'Got it')}</button>
+  </div>`;
+}
 function renderArenaDialog() {
   const dialog = document.getElementById('arena-dialog');
   if (!arenaModal) return;
   const product = comparisons.find(c => c.id === arenaModal);
-  const title = arenaModal === 'product' ? (editProductId ? words('แก้ไขสินค้า','Edit product') : words('เพิ่มสินค้าใหม่','Add a product')) : arenaModal === 'help' ? words('หาดีลที่คุ้มกว่าใน 3 ขั้นตอน','Find a better deal in 3 steps') : `${editOfferId ? words('แก้ไขตัวเลือก','Edit offer') : words('เพิ่มตัวเลือก','Add offers')} · ${product?.name || ''}`;
-  dialog.innerHTML = `<div class="arena-dialog-head"><h2 id="arena-dialog-title">${h(title)}</h2><button class="btn-ghost dialog-close" type="button" onclick="closeArenaDialog()" aria-label="${words('ปิด','Close')}">${arenaIcon('close')}</button></div>${arenaModal === 'product' ? renderProductForm() : arenaModal === 'help' ? `<ol class="arena-help-steps"><li><strong>${words('เพิ่มสินค้าที่ต้องการเทียบ','Choose a product')}</strong><p>${words('เลือกหน่วยฐานเดียวกัน เช่น มล. กรัม เมตร หรือชิ้น','Choose a base unit: ml, grams, metres or pieces.')}</p></li><li><strong>${words('ใส่ราคาและปริมาณของแต่ละตัวเลือก','Enter each offer’s price and quantity')}</strong><p>${words('ใส่ราคาต่อหนึ่งแพ็กหรือหนึ่งชิ้น พร้อมขนาด ระบบรองรับหน่วยลิตร กิโลกรัม และโปรซื้อแถม','Enter the price and size of one pack or item. Litres, kilograms and buy-one-get-one offers are supported.')}</p></li><li><strong>${words('เลือกดีลที่คุ้มที่สุด','Compare the same unit')}</strong><p>${words('ราคาต่อหน่วยยิ่งน้อยยิ่งคุ้ม ส่วนลดเทียบกับตัวเลือกแพงที่สุดในสินค้านั้น ราคาซื้อแถมจะคิดปริมาณของแถมด้วย','A lower unit price is better. Savings compare against the most expensive offer for that product, including any free quantity.')}</p></li></ol><button class="btn-primary" onclick="closeArenaDialog()">${words('เข้าใจแล้ว','Got it')}</button>` : product ? `${renderOfferBuilder(product)}${editOfferId ? `<details class="remove-offer"><summary>${words('ลบตัวเลือกนี้','Remove this offer')}</summary><p>${words('ลบแล้วจะกู้คืนตัวเลือกนี้ไม่ได้','This offer cannot be restored after removal.')}</p><button class="btn-danger" onclick="deleteOffer(${q(product.id)},${q(editOfferId)})">${words('ยืนยันลบตัวเลือก','Confirm removal')}</button></details>` : ''}` : ''}`;
+  let title;
+  let body;
+  switch (arenaModal) {
+    case 'product':
+      title = editProductId ? words('แก้ไขสินค้า', 'Edit product') : words('เพิ่มสินค้าใหม่', 'Add a product');
+      body = renderProductForm();
+      break;
+    case 'help':
+      title = words('หาดีลที่คุ้มกว่าใน 3 ขั้นตอน', 'Find a better deal in 3 steps');
+      body = renderArenaHelp();
+      break;
+    case 'examples':
+      title = words('ตัวอย่างสินค้า', 'Product examples');
+      body = `<p class="arena-examples-intro">${words('เลือกตัวอย่างเพื่อเริ่มกรอกสินค้า คุณแก้ชื่อและหน่วยได้ก่อนบันทึก', 'Pick an example to open the form. You can edit its name and unit before saving.')}</p>${renderArenaStarters(true)}`;
+      break;
+    default:
+      if (!product) return;
+      title = `${editOfferId ? words('แก้ไขตัวเลือก', 'Edit offer') : words('เพิ่มตัวเลือก', 'Add offers')} · ${product.name}`;
+      body = `${renderOfferBuilder(product)}${editOfferId ? `<details class="remove-offer"><summary>${words('ลบตัวเลือกนี้', 'Remove this offer')}</summary><p>${words('ลบแล้วจะกู้คืนตัวเลือกนี้ไม่ได้', 'This offer cannot be restored after removal.')}</p><button class="btn-danger" onclick="deleteOffer(${q(product.id)},${q(editOfferId)})">${words('ยืนยันลบตัวเลือก', 'Confirm removal')}</button></details>` : ''}`;
+  }
+  dialog.innerHTML = `<div class="arena-dialog-head"><h2 id="arena-dialog-title">${h(title)}</h2><button class="btn-ghost dialog-close" type="button" onclick="closeArenaDialog()" aria-label="${words('ปิด', 'Close')}">${arenaIcon('close')}</button></div>${body}`;
   dialog.querySelectorAll('.icon-picker button').forEach(button => button.type = 'button');
   if (!dialog.open) dialog.showModal();
 }

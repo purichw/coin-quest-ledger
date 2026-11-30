@@ -35,6 +35,11 @@
     document: '<path d="M5 2h9l5 5v15H5Z" fill="var(--icon-paper,#f5f8f5)"/><path d="M14 2v6h5M8 11h8m-8 4h8m-8 4h6"/>',
     play: '<path d="m7 3 14 9-14 9Z" fill="currentColor" stroke="none"/>',
     scroll: '<path d="M6 3h13a2 2 0 0 1 2 2v2h-4V5a2 2 0 0 0-4 0v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2h6v2a2 2 0 0 0 4 0M6 17V5a2 2 0 0 0-4 0v2h4M8 8h3m-3 3h3m-3 3h3"/>',
+    book: '<path d="M12 5c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Zm0 0v15"/>',
+    growth: '<path d="M2 21h20M4 18v-5h3v5M10.5 18V9h3v9M17 18V4h3v14" fill="currentColor"/><path d="m3 9 6-4 5 1 6-4"/>',
+    history: '<path d="M11 21H4V3h9l4 4v3M13 3v5h4M7 10h4m-4 4h3m-3 4h1"/><circle cx="17" cy="16" r="5"/><path d="M17 13v3l2 1"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+    sparkles: '<path d="M11 5c.9 4.5 2.5 6.1 7 7-4.5.9-6.1 2.5-7 7-.9-4.5-2.5-6.1-7-7 4.5-.9 6.1-2.5 7-7Z" fill="#f7bd41" stroke="#ad6d15"/><path d="M19 2v5m-2.5-2.5h5M5 17v4m-2-2h4" stroke="#b37823"/>',
     arrow: '<path d="M3 12h17m-6-6 6 6-6 6"/>',
     plus: '<path d="M12 4v16M4 12h16" stroke-width="2.5"/>',
     map: '<path d="m2 5 6-2 8 3 6-2v15l-6 2-8-3-6 2Zm6-2v15m8-12v15"/>',
@@ -58,5 +63,8 @@
     settings: '<path d="m9 3 1-2h4l1 2 3 2 2 1 2 4-2 2v3l1 2-3 4-3-1-3 1-2 2-4-2v-3l-2-3-2-1V9l3-1 2-3Z"/><circle cx="12" cy="12" r="3"/>',
     logout: '<path d="M10 3H3v18h7M9 12h13m-5-5 5 5-5 5"/>'
   };
+  window.CoinQuestStarterArt = Object.freeze(Object.fromEntries(
+    ['potion', 'ingredients', 'materials', 'recipes', 'supplies'].map(name => [name, '/assets/price-reference/starter-' + name + '.webp'])
+  ));
   window.CoinQuestIcons = (name, className = '') => `<svg class="cq-icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name] || paths.scroll}</svg>`;
 })();

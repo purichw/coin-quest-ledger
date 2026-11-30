@@ -6,6 +6,7 @@ import {
   REAL_FIREBASE_E2E,
   addWarrior,
   adminTestApp,
+  boardSettingsTrigger,
   chooseWarriorMale,
   cleanupRealAccount,
   expandBoardSection,
@@ -80,7 +81,7 @@ test('expense splitter pins the signed-in account hero and invites others by Cha
   await expect(page.locator('.hero-card').first()).toContainText('Profile Hero');
   await expect(page.locator('.hero-card').first().locator('.char-id')).toHaveText('#2468');
 
-  await page.getByRole('button', { name: '＋ เพิ่มฮีโร่' }).click();
+  await startAddHero(page);
   await expect(page.getByPlaceholder('ชื่อฮีโร่คนอื่น')).toHaveCount(0);
   await page.getByPlaceholder('Character ID ของคนอื่น').fill('2468');
   await page.getByRole('button', { name: 'เชิญเข้าปาร์ตี้' }).click();
@@ -99,7 +100,7 @@ test('expense splitter pins the signed-in account hero and invites others by Cha
   await expect(page.locator('#toast')).toContainText('ส่งคำเชิญแล้ว');
   await expect(page.locator('#party-count')).toHaveText('1');
 
-  await page.getByRole('button', { name: '＋ เพิ่มฮีโร่' }).click();
+  await startAddHero(page);
   await page.getByPlaceholder('Character ID ของคนอื่น').fill('1358');
   await page.getByRole('button', { name: 'เชิญเข้าปาร์ตี้' }).click();
   await page.getByRole('button', { name: 'ส่งคำเชิญ' }).click();
@@ -147,7 +148,7 @@ test('expense splitter pins the signed-in account hero and invites others by Cha
   await expect(page.locator('.hero-card').nth(0).locator('.portrait-img')).toHaveAttribute('src', /tiderunner-classic-male\.png$/);
   await expect(page.locator('.hero-card').filter({ hasText: 'Profile Hero' })).toHaveCount(1);
 
-  await page.getByRole('button', { name: '＋ เพิ่มฮีโร่' }).click();
+  await startAddHero(page);
   await page.getByRole('button', { name: 'เพิ่ม Guest' }).click();
   await page.getByPlaceholder('ตั้งชื่อฮีโร่ใหม่').fill('Guest Hero');
   await chooseWarriorMale(page);
@@ -192,6 +193,10 @@ test('expense splitter supports admin URL setup, character IDs, admin unlock, an
   await addWarrior(page, 'Shane');
   await expect(page.locator('#party-grid')).toContainText(/#\d{4}/);
 
+  await page.locator('#exp-desc').fill('TEST setup expense');
+  await page.locator('#exp-amount').fill('100');
+  await page.locator('[data-entry-action="add-expense"]').click();
+  await expect(page.locator('#expense-count')).toHaveText('1');
   await page.locator('#quick-toggles button').nth(1).click();
   await expect(page.locator('body')).toHaveClass(/no-animations/);
   await page.locator('#quick-toggles button').first().click();
@@ -208,7 +213,7 @@ test('expense splitter supports admin URL setup, character IDs, admin unlock, an
   await expect(page.locator('#party-grid')).toContainText('Shane');
   await expect(page.locator('#party-grid')).toContainText(/#\d{4}/);
 
-  await page.locator('.board-banner-actions [data-action="settings"]').click();
+  await boardSettingsTrigger(page).click();
   await expect(page.getByText('ปลดล็อกเพื่อดูและแก้ไขข้อมูลแอดมิน')).toBeVisible();
   await page.locator('#admin-pass').fill('hero-pass');
   await page.getByRole('button', { name: 'ปลดล็อก' }).click();
@@ -218,9 +223,9 @@ test('expense splitter supports admin URL setup, character IDs, admin unlock, an
 test('expense splitter starts new trips with a 4 digit URL and creator admin', async ({ page }) => {
   await gotoFreshTrip(page, 'new-url');
   await addWarrior(page, 'Shane');
+  await addWarrior(page, 'Pointy');
   await expandBoardSection(page, 'log');
-
-  await page.getByRole('button', { name: /ออกเดินทางใหม่/ }).click();
+  await page.locator('[data-action="new-trip"]').click();
   await expect(page.getByText('กำหนดรหัสบอร์ด 4 หลัก')).toBeVisible();
   await expect(page.locator('#new-trip-code')).toHaveValue(/\d{4}/);
   await expect(page.locator('#new-trip-admin-pass')).toHaveValue(/\d{6}/);
@@ -456,7 +461,14 @@ test('expense splitter supports itemized loot split, receipt date, and quest boa
   await expect(page.locator('#quest-log')).toContainText('Pointy ฿50');
   await expect(page.locator('#party-total')).toHaveText('฿400');
 
-  await page.getByRole('button', { name: /กระดานเควส/ }).click();
+  const manageBoard = page.locator('[data-board-manage]');
+  const bannerQuestBoard = page.locator('.board-banner-actions [data-action="quest-board"]');
+  if (await bannerQuestBoard.isVisible()) {
+    await bannerQuestBoard.click();
+  } else {
+    if (await manageBoard.getAttribute('aria-expanded') === 'false') await manageBoard.click();
+    await page.locator('#board-management [data-action="quest-board"]').click();
+  }
   await expect(page.getByText('กระดานเควส').last()).toBeVisible();
   await expect(page.locator('.board-card')).toHaveCount(1);
   await page.getByRole('button', { name: /เริ่มทริปใหม่/ }).click();
@@ -497,7 +509,7 @@ test('expense splitter imports text, switches settings, and avoids mobile overfl
   await addWarrior(page, 'Shane');
   await addWarrior(page, 'Pointy');
 
-  await page.locator('.board-banner-actions [data-action="settings"]').click();
+  await boardSettingsTrigger(page).click();
   await page.getByRole('button', { name: 'ดันเจียน', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute('data-theme', 'dungeon');
   await page.locator('.picker-close').click();
@@ -1238,7 +1250,7 @@ test('home view opens user modules and treasury logs expenses', async ({ page })
 
   await page.locator('[data-home-card="treasury"]').click();
   await expect(page).toHaveURL(/\/treasury\/(?:\?test=1)?$/);
-  await expect(page.getByRole('heading', { name: /คลังหลวง|Personal Treasury/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^(คลังหลวง|Personal Treasury)$/ })).toBeVisible();
   await expect(page.getByText(/พยากรณ์สิ้นเดือน|Month forecast/)).toBeVisible();
 
   await page.getByRole('button', { name: /บันทึกรายจ่าย|Log an expense/ }).first().click();
@@ -1343,7 +1355,7 @@ test('player-facing controls use themed chrome instead of native browser appeara
     ['compare', '/?view=compare&test=1', () => page.locator('#cmp-grid')],
     ['trip', '/trip/?id=control-audit&test=1', () => page.getByRole('heading', { name: 'Control Audit Board', exact: true })],
     ['debt', '/debt/?test=1', () => page.getByRole('heading', { name: 'มังกรหนี้' })],
-    ['treasury', '/treasury/?test=1', () => page.getByRole('heading', { name: /คลังหลวง|Personal Treasury/ })],
+    ['treasury', '/treasury/?test=1', () => page.getByRole('heading', { level: 1, name: /^(คลังหลวง|Personal Treasury)$/ })],
     ['character', '/character/?id=7791&test=1', () => page.getByRole('heading', { name: 'Control Audit' })]
   ];
 
@@ -1414,13 +1426,18 @@ test('all player modules and admin portal keep their mobile and tablet responsiv
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(overflow).toBe(false);
   };
-  const assertPlayerShell = async ({ board = false } = {}) => {
+  const assertPlayerShell = async ({ board = false, tabletMenu = false } = {}) => {
     if (isPhone) {
       await expect(page.locator('.tb-burger')).toBeVisible();
-      if (board) await expect(page.locator('.board-sticky')).toBeVisible();
-      else await expect(page.locator('.mtabbar')).toBeVisible();
+      if (board) {
+        await expect(page.locator('.board-sticky')).toBeVisible();
+        await expect(page.locator('.mtabbar')).toBeHidden();
+      } else await expect(page.locator('.mtabbar')).toBeVisible();
     } else {
-      await expect(page.locator('.tb-burger')).toBeHidden();
+      if (tabletMenu) {
+        await expect(page.locator('.tb-burger')).toBeVisible();
+        await expect(page.locator('.cq-nav')).toBeHidden();
+      } else await expect(page.locator('.tb-burger')).toBeHidden();
       await expect(page.locator('.mtabbar')).toBeHidden();
       await expect(page.locator('.topbar')).toBeVisible();
     }
@@ -1443,19 +1460,19 @@ test('all player modules and admin portal keep their mobile and tablet responsiv
     const cols = await page.locator('#cmp-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length);
     expect(cols).toBe(1);
   }
-  await assertPlayerShell();
+  await assertPlayerShell({ tabletMenu: true });
 
   await page.goto('/trip/?id=9901&test=1');
   await expect(page.getByRole('heading', { name: 'Mobile Board', exact: true })).toBeVisible();
-  await assertPlayerShell({ board: true });
+  await assertPlayerShell({ board: true, tabletMenu: true });
 
   await page.goto('/debt/?test=1');
   await expect(page.getByRole('heading', { name: 'มังกรหนี้' })).toBeVisible();
   await assertPlayerShell();
 
   await page.goto('/treasury/?test=1');
-  await expect(page.getByRole('heading', { name: /คลังหลวง|Personal Treasury/ })).toBeVisible();
-  await assertPlayerShell();
+  await expect(page.getByRole('heading', { level: 1, name: /^(คลังหลวง|Personal Treasury)$/ })).toBeVisible();
+  await assertPlayerShell({ tabletMenu: true });
 
   await page.goto('/character/?id=7777&test=1');
   await expect(page.getByRole('heading', { name: 'Mobile Smoke' })).toBeVisible();

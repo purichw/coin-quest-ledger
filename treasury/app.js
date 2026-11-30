@@ -276,14 +276,20 @@ function closeModal() {
   modal = null;
   const previous = modalReturnFocus;
   requestAnimationFrame(() => {
-    if (previous?.element?.isConnected) previous.element.focus();
-    else if (previous?.action) [...document.querySelectorAll('[data-action]')].find(el=>el.dataset.action===previous.action && (el.dataset.id||'')===previous.id)?.focus();
+    if (previous?.element?.isConnected) {
+      previous.element.focus();
+    } else if (previous?.action) {
+      [...document.querySelectorAll('[data-action]')].find(el =>
+        el.dataset.action === previous.action && (el.dataset.id || '') === previous.id
+        && (!previous.starter || el.dataset.starter === previous.starter)
+      )?.focus();
+    }
   });
 }
 function mountModal(title, body) {
   if (modal) { modal.close(); modal.remove(); }
   const active = document.activeElement;
-  modalReturnFocus = {element:active,action:active?.dataset?.action,id:active?.dataset?.id||''};
+  modalReturnFocus = {element:active,action:active?.dataset?.action,id:active?.dataset?.id||'',starter:active?.dataset?.starter};
   modal = document.createElement('dialog');
   modal.className = 'modal-cover';
   modal.setAttribute('aria-labelledby','treasury-dialog-title');
@@ -333,18 +339,139 @@ const categoryState = new Set();
 const trText = (th, en) => lang() === 'th' ? th : en;
 const catName = cat => cat?.name?.[lang()] || cat?.name?.en || cat?.name || '';
 const art = (name, extra = '') => '<img class="tr-art ' + extra + '" src="/assets/treasury-reference/' + name + '.webp" alt="" width="48" height="48">';
+const BUDGET_STARTERS = [
+  { key: 'essentials', glyph: '🧪', art: 'potion', th: 'ค่าของใช้', en: 'Essentials' },
+  { key: 'food', glyph: '🥩', art: 'ingredients', th: 'ค่าอาหาร', en: 'Food' },
+  { key: 'equipment', glyph: '💎', art: 'materials', th: 'อุปกรณ์', en: 'Equipment' },
+  { key: 'activities', glyph: '📜', art: 'recipes', th: 'กิจกรรม', en: 'Activities' },
+  { key: 'reserve', glyph: '💰', art: 'supplies', th: 'เงินสำรอง', en: 'Reserve' },
+];
+const EMPTY_HELPERS = {
+  forecast: { icon: 'growth', title: ['ยังไม่มีข้อมูลให้พยากรณ์', 'No forecast yet'], copy: ['บันทึกรายรับ รายจ่าย หรือบิลเพื่อดูยอดคาดการณ์สิ้นเดือน', 'Log income, expenses, or bills to see your projected month-end balance.'], brief: ['บันทึกรายรับหรือรายจ่ายเพื่อดูพยากรณ์', 'Log income or expenses to see your forecast.'] },
+  bills: { art: 'bills-empty-pouch', title: ['ยังไม่มีบิลหรือรายการที่ต้องจ่าย', 'No bills or payments yet'], copy: ['เพิ่มบิลเพื่อไม่ให้พลาดค่าใช้จ่ายสำคัญ', 'Add a bill to keep track of important payments.'] },
+  history: { icon: 'history', title: ['ยังไม่มีข้อมูลประวัติ', 'No monthly history yet'], copy: ['ดูสรุปย้อนหลังได้ที่นี่เมื่อมีข้อมูลของเดือนที่ผ่านมา', 'Your monthly summaries will appear here as you build a history.'], brief: ['สรุปของเดือนที่ผ่านมาจะแสดงที่นี่', 'Previous months will appear here.'] },
+};
 const glyphArt = glyph => ({'🏠':'home','🍜':'food','🛵':'transport','🎮':'fun','🛍️':'shop','💊':'health'})[glyph];
-function categoryIcon(cat) { return glyphArt(cat.glyph) ? art(glyphArt(cat.glyph)) : '<span class="tr-glyph" aria-hidden="true">' + h(cat.glyph || '📦') + '</span>'; }
+function starterIcon(glyph) {
+  const starter = BUDGET_STARTERS.find(item => item.glyph === glyph);
+  const src = starter && window.CoinQuestStarterArt?.[starter.art];
+  return src ? `<img class="tr-art tr-starter-art" src="${src}" alt="" width="48" height="48">` : '';
+}
+function categoryIcon(cat) {
+  const legacyArt = glyphArt(cat.glyph);
+  return starterIcon(cat.glyph) || (legacyArt ? art(legacyArt) : `<span class="tr-glyph" aria-hidden="true">${h(cat.glyph || '📦')}</span>`);
+}
 function categoryStatus(cat) {
   const spent = catSpent(S,cat.id), budget = Number(cat.budget) || 0;
   return spent > budget ? 'over' : budget > 0 && spent / budget >= .8 ? 'near' : 'normal';
 }
 function isSectionOpen(id) {
   if (sectionState.has(id)) return sectionState.get(id);
+  if (!S.categories.length) return id === 'wards' || innerWidth >= 1024;
   return id === 'wards' ? innerWidth >= 600 : id === 'forecast' && innerWidth >= 1100;
 }
-function section(id, icon, title, body, count = '') {
-  return '<details class="treasury-section panel section-' + id + '" id="section-' + id + '" ' + (isSectionOpen(id) ? 'open' : '') + '><summary>' + art(icon) + '<h2>' + h(title) + '</h2>' + (count !== '' ? '<span class="section-count">' + h(count) + '</span>' : '') + '<span class="chevron" aria-hidden="true">›</span></summary><div class="section-body">' + body + '</div></details>';
+function section(id, icon, title, body, { count = '', brief = '' } = {}) {
+  const crest = id === 'history' ? art(icon, 'tr-history-book') + CoinQuestIcons('history', 'tr-history-mark') : art(icon);
+  return `<details class="treasury-section panel section-${id}" id="section-${id}" ${isSectionOpen(id) ? 'open' : ''}>
+    <summary>${crest}<h2>${h(title)}</h2>
+      ${brief ? `<span class="section-brief" aria-hidden="true">${h(brief)}</span>` : ''}
+      ${count !== '' ? `<span class="section-count">${h(count)}</span>` : ''}
+      ${CoinQuestIcons('chevron', 'section-chevron')}
+    </summary>
+    <div class="section-body">${body}</div>
+  </details>`;
+}
+function renderBudgetStart() {
+  return `<div class="empty-state budget-empty">
+    <img class="budget-empty-art" src="/assets/treasury-reference/first-budget.webp" width="1040" height="566" alt="">
+    <h3>${h(trText('ยังไม่มีหมวดงบในคลังหลวง', 'Your Treasury has no budget categories yet'))}</h3>
+    <p>${h(trText('สร้างหมวดงบเพื่อเริ่มจัดการรายรับ–รายจ่าย', 'Create a category to start managing income and expenses.'))}
+      <span>${h(trText('ตั้งงบรายเดือน และติดตามความคืบหน้าของคลังได้ทันที', 'Set a monthly budget and track your progress.'))}</span>
+    </p>
+    <div class="budget-empty-actions">
+      <button class="btn-primary budget-first" type="button" data-action="category">${CoinQuestIcons('plus')}${h(trText('เพิ่มหมวดงบแรก','Add your first category'))}</button>
+      <button class="btn-ghost" type="button" data-action="guide">${CoinQuestIcons('book')}${h(trText('ดูวิธีใช้งาน','How to use'))}</button>
+    </div>
+  </div>
+  <section class="budget-starters" aria-labelledby="budget-starter-title">
+    <h3 id="budget-starter-title">${CoinQuestIcons('sparkles')}${h(trText('ตัวอย่างหมวดงบยอดนิยม','Popular budget categories'))}</h3>
+    <div class="budget-starter-grid">
+      ${BUDGET_STARTERS.map(item => `<button class="budget-starter" type="button" data-action="category" data-starter="${item.key}">
+        ${starterIcon(item.glyph)}<span>${h(trText(item.th, item.en))}</span>
+      </button>`).join('')}
+    </div>
+  </section>`;
+}
+function renderBudgets() {
+  const labels = { all: trText('ทั้งหมด','All'), normal: trText('ปกติ','On track'), near: trText('ใกล้เกินงบ','Near limit'), over: st().trOver };
+  const groups = { normal: [], near: [], over: [] };
+  for (const category of S.categories) groups[categoryStatus(category)].push(category);
+  const filters = `<div class="category-tools"><div class="category-filters" role="group" aria-label="${h(trText('กรองหมวดหมู่','Filter categories'))}">
+    ${Object.entries(labels).map(([key,label]) => {
+      const count = key === 'all' ? S.categories.length : groups[key]?.length || 0;
+      return `<button type="button" data-filter="${key}" aria-pressed="${categoryFilter === key}">${h(label)} <span>(${count})</span></button>`;
+    }).join('')}
+  </div></div>`;
+  if (!S.categories.length) return filters + renderBudgetStart();
+  const filtered = categoryFilter === 'all' ? S.categories : groups[categoryFilter] || [];
+  const contents = filtered.length ? filtered.map(renderWard).join('') : `<div class="empty-state category-no-results">
+    ${art('chest')}<p>${h(trText('ไม่มีหมวดในกลุ่มนี้','No categories in this group'))}</p>
+    <button class="btn-ghost" type="button" data-filter="all">${h(trText('แสดงทุกหมวด','Show all categories'))}</button>
+  </div>`;
+  return filters + `<div class="ward-grid">${contents}</div>
+    <button type="button" class="btn-ghost category-add" data-action="category">${CoinQuestIcons('plus')}${h(st().trAddCat)}</button>`;
+}
+function renderHelperEmpty(id) {
+  const message = EMPTY_HELPERS[id];
+  return `<div class="treasury-helper-empty">
+    ${message.art ? art(message.art) : CoinQuestIcons(message.icon)}
+    <p><strong>${h(trText(...message.title))}</strong><span>${h(trText(...message.copy))}</span></p>
+  </div>`;
+}
+function renderForecast(forecast, income, budget, hasForecastData) {
+  const L = st();
+  const readings = hasForecastData ? `<div class="forecast-stats">
+    <div class="forecast-row">${art('forecast')}<div><span class="row-sub">${h(trText('คาดใช้จ่ายสิ้นเดือน','Projected spending'))}</span><strong>${money(forecast.projected)}</strong></div>
+      <span class="status-pill ${forecast.onTrack ? 'safe' : 'over'}">${h(forecast.onTrack ? L.trOnTrack : L.trOverspend)}</span></div>
+    <div class="forecast-row">${art('coins')}<div><span class="row-sub">${h(trText('ใช้ได้เฉลี่ยต่อวัน','Daily allowance'))}</span><strong>${money(forecast.dailyLeft)} <small>/ ${h(L.trDays)}</small></strong></div></div>
+    <div class="forecast-row forecast-surplus"><span class="row-sub">${h(forecast.surplus >= 0 ? L.trSurplus : L.trDeficit)}</span>
+      <strong class="${forecast.surplus >= 0 ? 'positive' : 'negative'}">${money(Math.abs(forecast.surplus))}</strong></div>
+  </div>` : renderHelperEmpty('forecast');
+  if (!S.categories.length && !hasForecastData) return readings;
+  return readings + `<div class="forecast-categories">${S.categories.map(cat => `<button type="button" class="forecast-category" data-action="category" data-id="${h(cat.id)}">
+      ${categoryIcon(cat)}<span>${h(catName(cat))}<small>${money(catSpent(S, cat.id))} / ${money(cat.budget)}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>
+    <div class="allocation"><span>${h(L.trAllocated)}<strong>${money(budget)}</strong></span>
+      <span>${h(budget > income ? trText('จัดเกินรายรับ','Over-allocated') : L.trUnalloc)}<strong class="${budget > income ? 'negative' : ''}">${money(Math.abs(income - budget))}</strong></span></div>`;
+}
+function renderBills(activeBills) {
+  const rows = activeBills.length ? `<p class="section-help">${h(trText('ติดตามบิลประจำและบันทึกเมื่อชำระแล้ว','Track recurring bills and record payments.'))}</p>
+    <div class="bill-list">${activeBills.map(renderBill).join('')}</div>` : renderHelperEmpty('bills');
+  const archived = S.bills.filter(bill => bill.archived);
+  const restore = archived.length ? `<div class="bill-list">${archived.map(bill => `<button type="button" class="btn-ghost" data-restore-bill="${h(bill.id)}">${h(trText('นำบิลกลับมา','Restore bill'))} · ${h(catName(bill))}</button>`).join('')}</div>` : '';
+  return rows + restore + `<button type="button" class="btn-ghost category-add" data-action="bill">${CoinQuestIcons('plus')}${h(st().trAddBill)}</button>`;
+}
+function renderHistory(hasVaultData) {
+  const L = st();
+  const rows = S.history.length ? `<div class="history-list">${S.history.slice().sort((a,b) => b.month.localeCompare(a.month)).map(row => `
+    <button type="button" class="history-row" data-month="${h(row.month)}"><span aria-hidden="true">${row.won ? '✓' : '!'}</span>
+      <span><strong>${h(monthLabel(row.month))}</strong><small>${money(row.spent)} / ${money(row.income)}</small></span>
+      <span class="${row.won ? 'positive' : 'negative'}">${h(row.won ? L.trWon : L.trLost)} ›</span></button>`).join('')}</div>` : renderHelperEmpty('history');
+  if (!hasVaultData) return rows;
+  return rows + `<div class="history-xp">${h(trText('ชื่อเสียง','Reputation'))} ${treasuryXp(S)} · ${h(L.trMonthsWon)} ${wonMonthCount()}</div>
+    <div class="ward-actions"><button type="button" class="btn-gold" data-action="close-month">${h(L.trCloseMonth)}</button>
+      <button type="button" class="btn-danger" data-action="reset">${h(L.trReset)}</button></div>`;
+}
+function openBudgetGuide() {
+  const steps = [
+    ['home', trText('สร้างหมวดงบ','Create a budget category'), trText('ตั้งชื่อหมวดและกำหนดวงเงินของเดือนนั้น หรือเลือกตัวอย่างเพื่อเริ่มต้น','Name a category and set its monthly budget. You can start from an example.')],
+    ['coins', trText('บันทึกรายรับและรายจ่าย','Log income and expenses'), trText('กดการ์ดรายรับเพื่อใส่รายรับเดือนนี้ แล้วบันทึกรายจ่ายตามหมวดที่ใช้','Select the income card to set monthly income, then log expenses in a category.')],
+    ['forecast', trText('ติดตามยอดและสรุปเดือน','Review the month'), trText('ดูยอดคงเหลือและพยากรณ์สิ้นเดือน หรือเปิดประวัติเพื่อดูสรุปย้อนหลัง','Check the balance and month-end forecast, or open History to review earlier months.')],
+  ];
+  mountModal(trText('วิธีใช้งานคลังหลวง','How to use the Treasury'), `<ol class="budget-guide-steps">
+    ${steps.map(([icon,title,copy]) => `<li>${art(icon)}<div><strong>${h(title)}</strong><p>${h(copy)}</p></div></li>`).join('')}
+    </ol><button type="button" class="btn-primary budget-guide-done" data-close>${h(trText('เข้าใจแล้ว','Got it'))}</button>`);
+  modal.classList.add('treasury-paper', 'budget-guide');
+  modal.querySelector('.x').innerHTML = CoinQuestIcons('close');
 }
 function availableMonths() { return [...new Set([S.month, ...S.history.map(row=>row.month)])].filter(Boolean).sort(); }
 function showMonth(mk) {
@@ -369,16 +496,54 @@ function render() {
   const vaultPct = Math.max(0, Math.min(100, Math.round(remaining / Math.max(1,income) * 100)));
   const forecast = projectMonth(S), budget = totalBudget(S);
   const summaryMoney = n => '<span class="amount-full">' + money(n) + '</span><span class="amount-compact">' + (Math.abs(n) >= 10000 ? '฿' + (n / 1000).toLocaleString(lang() === 'th' ? 'th-TH' : 'en-US',{maximumFractionDigits:1}) + 'K' : money(n)) + '</span>';
-  const pendingBills = S.bills.filter(b=>!b.archived && !billPaidThisMonth(S,b.id));
+  const activeBills = S.bills.filter(bill => !bill.archived);
+  const pendingBills = activeBills.filter(bill => !billPaidThisMonth(S, bill.id));
+  const hasForecastData = income > 0 || forecast.spent > 0 || forecast.unpaidBills > 0;
+  const hasVaultData = hasForecastData || S.categories.length || S.expenses.length || S.bills.length || S.history.length || treasuryXp(S);
   const stat = (icon, key, value, label, editable = false) => '<' + (editable ? 'button type="button" data-action="income" aria-label="' + h(L.trSetIncome) + '"' : 'div') + ' class="hoard-stat stat-' + key + '">' + art(icon) + '<span class="stat-copy"><span class="hs-val">' + value + '</span><span class="hs-lab">' + h(label) + (editable ? ' <span aria-hidden="true">✎</span>' : '') + '</span></span></' + (editable ? 'button' : 'div') + '>';
-  const filterLabels = {all:trText('ทั้งหมด','All'),normal:trText('ปกติ','On track'),near:trText('ใกล้เกินงบ','Near limit'),over:L.trOver};
-  const filtered = S.categories.filter(c=>categoryFilter === 'all' || categoryStatus(c) === categoryFilter);
-  const filters = '<div class="category-tools"><div class="category-filters" role="group" aria-label="' + h(trText('กรองหมวดหมู่','Filter categories')) + '">' + Object.entries(filterLabels).map(([key,label])=>'<button type="button" data-filter="' + key + '" aria-pressed="' + (categoryFilter === key) + '">' + h(label) + ' <span>(' + S.categories.filter(c=>key === 'all'||categoryStatus(c) === key).length + ')</span></button>').join('') + '</div></div>';
-  const wards = filters + '<div class="ward-grid">' + (filtered.length ? filtered.map(renderWard).join('') : '<div class="empty-state">' + art('chest') + '<p>' + h(S.categories.length ? trText('ไม่มีหมวดในกลุ่มนี้','No categories in this group') : trText('เริ่มวางแผนด้วยงบหมวดแรกของคุณ','Start planning with your first budget category')) + '</p></div>') + '</div><button type="button" class="btn-ghost category-add" data-action="category">＋ ' + h(L.trAddCat) + '</button>';
-  const forecastBody = '<div class="forecast-stats"><div class="forecast-row">' + art('forecast') + '<div><span class="row-sub">' + h(trText('คาดใช้จ่ายสิ้นเดือน','Projected spending')) + '</span><strong>' + money(forecast.projected) + '</strong></div><span class="status-pill ' + (forecast.onTrack?'safe':'over') + '">' + h(forecast.onTrack?L.trOnTrack:L.trOverspend) + '</span></div><div class="forecast-row">' + art('coins') + '<div><span class="row-sub">' + h(trText('ใช้ได้เฉลี่ยต่อวัน','Daily allowance')) + '</span><strong>' + money(forecast.dailyLeft) + ' <small>/ ' + h(L.trDays) + '</small></strong></div></div><div class="forecast-row forecast-surplus"><span class="row-sub">' + h(forecast.surplus >= 0?L.trSurplus:L.trDeficit) + '</span><strong class="' + (forecast.surplus >= 0?'positive':'negative') + '">' + money(Math.abs(forecast.surplus)) + '</strong></div></div><div class="forecast-categories">' + S.categories.map(c=>'<button type="button" class="forecast-category" data-action="category" data-id="' + h(c.id) + '">' + categoryIcon(c) + '<span>' + h(catName(c)) + '<small>' + money(catSpent(S,c.id)) + ' / ' + money(c.budget) + '</small></span><span aria-hidden="true">›</span></button>').join('') + '</div><div class="allocation"><span>' + h(L.trAllocated) + '<strong>' + money(budget) + '</strong></span><span>' + h(budget>income?trText('จัดเกินรายรับ','Over-allocated'):L.trUnalloc) + '<strong class="' + (budget>income?'negative':'') + '">' + money(Math.abs(income-budget)) + '</strong></span></div>';
-  const bills = '<p class="section-help">' + h(trText('ติดตามบิลประจำและบันทึกเมื่อชำระแล้ว','Track recurring bills and record payments.')) + '</p><div class="bill-list">' + (S.bills.filter(b=>!b.archived).map(renderBill).join('') || '<p class="row-sub">' + h(L.trNoBills) + '</p>') + S.bills.filter(b=>b.archived).map(b=>'<button type="button" class="btn-ghost" data-restore-bill="' + h(b.id) + '">' + h(trText('นำบิลกลับมา','Restore bill')) + ' · ' + h(catName(b)) + '</button>').join('') + '</div><button type="button" class="btn-ghost category-add" data-action="bill">＋ ' + h(L.trAddBill) + '</button>';
-  const history = '<div class="history-list">' + (S.history.slice().sort((a,b)=>b.month.localeCompare(a.month)).map(row=>'<button type="button" class="history-row" data-month="' + h(row.month) + '"><span aria-hidden="true">' + (row.won?'✓':'!') + '</span><span><strong>' + h(monthLabel(row.month)) + '</strong><small>' + money(row.spent) + ' / ' + money(row.income) + '</small></span><span class="' + (row.won?'positive':'negative') + '">' + h(row.won?L.trWon:L.trLost) + ' ›</span></button>').join('') || '<p class="row-sub">' + h(trText('ยังไม่มีสรุปเดือน','No monthly summaries yet')) + '</p>') + '</div><div class="history-xp">' + h(trText('ชื่อเสียง','Reputation')) + ' ' + treasuryXp(S) + ' · ' + h(L.trMonthsWon) + ' ' + wonMonthCount() + '</div><div class="ward-actions"><button type="button" class="btn-gold" data-action="close-month">' + h(L.trCloseMonth) + '</button><button type="button" class="btn-danger" data-action="reset">' + h(L.trReset) + '</button></div>';
-  document.getElementById('app').innerHTML = '<section class="treasury-overview"><div class="treasury-hero"><div class="hero-title">' + art('chest') + '<h1>' + h(L.trTitle) + '</h1></div><p class="hero-sub">' + h(trText('ปกป้องคลังประจำเดือน — ตั้งงบ คุมค่าใช้จ่าย และเก็บเป้าหมายการผจญภัย','Protect your monthly vault. Plan, spend wisely, and save for your next quest.')) + '</p><div class="month-picker"><button type="button" data-month-step="-1" aria-label="' + h(trText('เดือนก่อนหน้า','Previous month')) + '" ' + (index<=0?'disabled':'') + '>‹</button><select id="treasury-month" aria-label="' + h(trText('เลือกเดือน','Choose month')) + '">' + months.map(m=>'<option value="' + h(m) + '" ' + (m===activeMonth?'selected':'') + '>' + h(monthLabel(m)) + '</option>').join('') + '</select><button type="button" data-month-step="1" aria-label="' + h(trText('เดือนถัดไป','Next month')) + '" ' + (index>=months.length-1?'disabled':'') + '>›</button></div><button type="button" class="btn-primary hero-add" data-action="' + (past?'current':'expense') + '">＋ ' + h(past?trText('กลับเดือนนี้','Back to this month'):L.trAddExpense) + '</button></div><div class="overview-content"><div class="hoard-bar">' + stat('coins','income',summaryMoney(income),trText('รายรับทั้งหมด','Income'),!past) + stat('swords','spent',summaryMoney(spent),L.trSpent) + stat('chest','remaining',summaryMoney(remaining),L.trRemaining) + stat('hourglass','days',past?'—':forecast.daysLeft,trText('วันคงเหลือ','Days left')) + '</div><div class="vault ' + (remaining<0?'breached':'') + '">' + art('chest') + '<span class="vault-label">' + h(trText('สถานะคลัง','Vault status')) + '</span><div class="vault-track" role="meter" aria-label="' + h(L.trRemaining) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + vaultPct + '"><div class="vault-fill" style="width:' + vaultPct + '%"></div></div><span class="vault-percent">' + vaultPct + '%<span> ' + h(trText('ของรายรับเดือนนี้','of monthly income')) + '</span></span>' + (remaining<0?'<strong class="negative">' + h(L.trOver) + '</strong>':'') + '</div><button type="button" class="btn-primary overview-add" data-action="' + (past?'current':'expense') + '">＋ ' + h(past?trText('กลับเดือนนี้','Back to this month'):L.trAddExpense) + '</button></div></section>' + (past ? renderHistoricalMonth(past) : '<div class="main-grid">' + section('wards','home',trText('หมวดงบของฉัน','My budgets'),wards,S.categories.length) + '<aside>' + section('forecast','forecast',L.trForecast,forecastBody) + section('bills','history',trText('บิลและรายการที่ต้องจ่าย','Bills & payments'),bills,pendingBills.length || '') + section('history','history',trText('ประวัติเดือน','Monthly history'),history) + '</aside></div>') + '<cq-footer></cq-footer>';
+  const banner = `<div class="treasury-hero cq-game-banner cq-game-banner--with-summary">
+    <div class="cq-game-banner-title"><span class="cq-game-banner-icon" aria-hidden="true">${art('chest')}</span><h1>${h(L.trTitle)}</h1></div>
+    <p class="cq-game-banner-description">
+      <span>${h(trText('ปกป้องคลังประจำเดือน — ตั้งงบ คุมค่าใช้จ่าย', 'Protect your monthly vault.'))}</span>
+      <span>${h(trText('และเก็บเป้าหมายการผจญภัย', 'Plan, spend wisely, and save for your next quest.'))}</span>
+    </p>
+    <div class="cq-game-banner-actions">
+      <div class="month-picker">
+        <button type="button" data-month-step="-1" aria-label="${h(trText('เดือนก่อนหน้า', 'Previous month'))}" ${index <= 0 ? 'disabled' : ''}>${CoinQuestIcons('chevron')}</button>
+        <select id="treasury-month" aria-label="${h(trText('เลือกเดือน', 'Choose month'))}">
+          ${months.map(m => `<option value="${h(m)}" ${m === activeMonth ? 'selected' : ''}>${h(monthLabel(m))}</option>`).join('')}
+        </select>
+        <button type="button" data-month-step="1" aria-label="${h(trText('เดือนถัดไป', 'Next month'))}" ${index >= months.length - 1 ? 'disabled' : ''}>${CoinQuestIcons('chevron')}</button>
+      </div>
+      <button type="button" class="btn-primary hero-add" data-action="${past ? 'current' : 'expense'}">${CoinQuestIcons(past ? 'arrow' : 'plus', past ? 'tr-return' : '')}${h(past ? trText('กลับเดือนนี้', 'Back to this month') : L.trAddExpense)}</button>
+    </div>
+  </div>`;
+  const overview = `<section class="treasury-overview">
+    ${banner}
+    <div class="overview-content cq-game-banner-summary">
+      <div class="hoard-bar">
+        ${stat('coins','income',summaryMoney(income),trText('รายรับทั้งหมด','Income'),!past)}
+        ${stat('swords','spent',summaryMoney(spent),L.trSpent)}
+        ${stat('chest','remaining',summaryMoney(remaining),L.trRemaining)}
+        ${stat('hourglass','days',past ? '—' : forecast.daysLeft,trText('วันคงเหลือ','Days left'))}
+      </div>
+      <div class="vault ${remaining < 0 ? 'breached' : ''}">
+        ${art('chest')}<span class="vault-label">${h(trText('สถานะคลัง','Vault status'))}</span>
+        <div class="vault-track" role="meter" aria-label="${h(L.trRemaining)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${vaultPct}"><div class="vault-fill" style="width:${vaultPct}%"></div></div>
+        <span class="vault-percent"><strong>${vaultPct}%</strong> ${h(trText('ของรายรับเดือนนี้','of monthly income'))}</span>
+        ${remaining < 0 ? `<strong class="negative">${h(L.trOver)}</strong>` : ''}
+      </div>
+    </div>
+  </section>`;
+  const current = () => `<div class="main-grid ${!S.categories.length ? 'treasury-start' : ''}">
+    ${section('wards','home',trText('หมวดงบของฉัน','My budgets'),renderBudgets(),{ count: S.categories.length || '' })}
+    <aside>
+      ${section('forecast','forecast',L.trForecast,renderForecast(forecast,income,budget,hasForecastData),{ brief: !hasForecastData && trText(...EMPTY_HELPERS.forecast.brief) })}
+      ${section('bills','history',trText('บิลและรายการที่ต้องจ่าย','Bills & payments'),renderBills(activeBills),{ count: pendingBills.length || '', brief: !activeBills.length && trText(...EMPTY_HELPERS.bills.title) })}
+      ${section('history','history',trText('ประวัติเดือน','Monthly history'),renderHistory(hasVaultData),{ brief: !S.history.length && trText(...EMPTY_HELPERS.history.brief) })}
+    </aside>
+  </div>`;
+  document.getElementById('app').innerHTML = overview + (past ? renderHistoricalMonth(past) : current()) + '<cq-footer></cq-footer>';
   document.querySelectorAll('.treasury-section').forEach(el=>el.querySelector('summary').addEventListener('click',()=>sectionState.set(el.id.replace('section-',''),!el.open)));
   document.querySelectorAll('.ward-card').forEach(el=>el.querySelector('summary').addEventListener('click',()=>!el.open?categoryState.add(el.dataset.categoryId):categoryState.delete(el.dataset.categoryId)));
 }
@@ -532,25 +697,31 @@ const CATEGORY_GLYPHS = [
   ['🍜','food','อาหาร','Food'], ['🏠','home','บ้าน','Home'], ['🛵','car','เดินทาง','Transport'],
   ['🎮','gamepad','บันเทิง','Entertainment'], ['💊','heart','สุขภาพ','Health'], ['🎓','cap','การศึกษา','Education'],
   ['🛍️','bag','ช้อปปิ้ง','Shopping'], ['🌴','palm','พักผ่อน','Holiday'], ['🐾','paw','สัตว์เลี้ยง','Pets'],
-  ['✈️','plane','ท่องเที่ยว','Travel'], ['🎁','gift','ของขวัญ','Gifts'], ['💡','bulb','ค่าสาธารณูปโภค','Utilities'], ['📦','box','อื่น ๆ','Other']
+  ['✈️','plane','ท่องเที่ยว','Travel'], ['🎁','gift','ของขวัญ','Gifts'], ['💡','bulb','ค่าสาธารณูปโภค','Utilities'], ['📦','box','อื่น ๆ','Other'],
+  ...BUDGET_STARTERS.map(item => [item.glyph, '', item.th, item.en]),
 ];
 const categoryText = value => typeof value === 'string' ? value : value?.[lang()] || value?.en || value?.th || '';
-function openCategoryForm(id = '') {
+function openCategoryForm(id = '', starterKey = '') {
   const L = st(), cat = S.categories.find(c => c.id === id);
   if (id && !cat) { toast(trText('ไม่พบหมวดนี้แล้ว','This category is no longer available')); return; }
-  const glyph = cat?.glyph || '🍜';
-  const glyphs = CATEGORY_GLYPHS.some(g => g[0] === glyph) ? CATEGORY_GLYPHS : [[glyph,'',trText('ไอคอนเดิม','Current icon'),'Current icon'], ...CATEGORY_GLYPHS];
+  const starter = BUDGET_STARTERS.find(item => item.key === starterKey);
+  const glyph = cat?.glyph || starter?.glyph || '🍜';
+  const name = cat ? categoryText(cat.name) : categoryText(starter);
+  const known = CATEGORY_GLYPHS.find(option => option[0] === glyph);
+  const glyphs = !known || BUDGET_STARTERS.some(item => item.glyph === glyph)
+    ? [known || [glyph,'','ไอคอนเดิม','Current icon'], ...CATEGORY_GLYPHS.filter(option => option[0] !== glyph)]
+    : CATEGORY_GLYPHS;
   const monster = categoryText(cat?.monster);
   const slime = !cat || cat.monster?.en === 'Slime' || monster === 'Slime' || monster === 'สไลม์';
   const clear = (target, label) => `<button class="tr-input-clear" type="button" data-cat-clear="${target}" aria-label="${h(label)}">${CoinQuestIcons('close')}</button>`;
   mountModal(cat ? L.trEditCat : L.trAddCat, `<form class="category-form" novalidate>
     <div class="cat-fields">
       <fieldset class="cat-icon-field"><legend>${h(trText('ไอคอนหมวด','Category icon'))}</legend><input id="cat-glyph" type="hidden" value="${h(glyph)}">
-        <div class="cat-icons" id="cat-icons">${glyphs.map(([value, icon, th, en]) => `<label class="cat-icon" title="${h(trText(th,en))}"><input type="radio" name="category-glyph" value="${h(value)}" aria-label="${h(trText(th,en))}" ${value === glyph ? 'checked' : ''}><span>${icon === 'food' ? art('food') : icon ? CoinQuestIcons(icon) : h(value)}</span></label>`).join('')}
+        <div class="cat-icons" id="cat-icons">${glyphs.map(([value, icon, th, en]) => `<label class="cat-icon" title="${h(trText(th,en))}"><input type="radio" name="category-glyph" value="${h(value)}" aria-label="${h(trText(th,en))}" ${value === glyph ? 'checked' : ''}><span>${starterIcon(value) || (icon === 'food' ? art('food') : icon ? CoinQuestIcons(icon) : h(value))}</span></label>`).join('')}
         <button type="button" class="cat-more" aria-expanded="false" aria-controls="cat-icons" aria-label="${h(trText('ไอคอนเพิ่มเติม','More icons'))}">${CoinQuestIcons('more')}</button></div>
       </fieldset>
       <figure class="cat-preview" aria-labelledby="cat-preview-name"><img src="/assets/treasury-reference/slime.webp" alt="" width="112" height="112"><figcaption><strong id="cat-preview-name">Slime</strong><span>${h(trText('มอนสเตอร์ประจำหมวด','Your category companion'))}</span><p>${h(trText('ผู้เฝ้าดูการใช้จ่าย','Watching over your spending'))}<br>${h(trText('คอยเตือนให้ใช้อย่างสมดุล','A reminder to keep your budget balanced'))}</p></figcaption></figure>
-      <div class="cat-field cat-name-field"><label for="cat-name">${h(L.trCatName)}</label><div class="tr-input-row"><input id="cat-name" maxlength="80" required autocomplete="off" value="${h(categoryText(cat?.name))}" placeholder="${h(trText('เช่น กินดื่ม','e.g. Food & drinks'))}">${clear('cat-name',trText('ล้างชื่อหมวด','Clear category name'))}</div><p id="cat-name-error" class="tr-field-error" role="alert" hidden></p></div>
+      <div class="cat-field cat-name-field"><label for="cat-name">${h(L.trCatName)}</label><div class="tr-input-row"><input id="cat-name" maxlength="80" required autocomplete="off" value="${h(name)}" placeholder="${h(trText('เช่น กินดื่ม','e.g. Food & drinks'))}">${clear('cat-name',trText('ล้างชื่อหมวด','Clear category name'))}</div><p id="cat-name-error" class="tr-field-error" role="alert" hidden></p></div>
       <div class="cat-field cat-monster-field"><label for="cat-monster-type">${h(trText('มอนสเตอร์ประจำหมวด','Category monster'))}</label><div class="cat-monster-select"><img src="/assets/treasury-reference/slime.webp" alt="" width="28" height="28"><select id="cat-monster-type"><option value="slime" ${slime?'selected':''}>${h(trText('Slime (สไลม์)','Slime'))}</option><option value="custom" ${!slime?'selected':''}>${h(trText('กำหนดชื่อเอง','Custom name'))}</option></select>${CoinQuestIcons('chevron')}</div>
         <div class="cat-custom" ${slime?'hidden':''}><label for="cat-monster">${h(trText('ชื่อมอนสเตอร์ของคุณ','Your monster’s name'))}</label><div class="tr-input-row"><input id="cat-monster" maxlength="80" value="${h(monster)}" ${slime?'disabled':''} placeholder="${h(trText('เว้นว่างเพื่อใช้ชื่อหมวด','Leave blank to use the category name'))}"></div><p id="cat-monster-error" class="tr-field-error" role="alert" hidden></p></div>
       </div>
@@ -586,7 +757,7 @@ function openCategoryForm(id = '') {
   }
   document.getElementById('cat-budget').addEventListener('beforeinput',e=>{if(e.inputType==='insertText'&&e.data?.length===1&&/[^\d.,]/.test(e.data))e.preventDefault();});
   document.getElementById('cat-monster-type').addEventListener('change',()=>{updateCategoryMonster();if(document.getElementById('cat-monster-type').value==='custom')document.getElementById('cat-monster').focus();});
-  modal.querySelector('form').addEventListener('submit',e=>{e.preventDefault();saveCategory(id);});
+  modal.querySelector('form').addEventListener('submit',e=>{e.preventDefault();saveCategory(id, starter);});
   modal.querySelector('.cat-delete')?.addEventListener('click',()=>confirmCategoryDeletion(id));
   updateCategoryMonster();
   document.getElementById('cat-name').focus();
@@ -623,7 +794,7 @@ function categorySaveError(message) {
   const feedback=modal.querySelector('.cat-delete-confirm:not([hidden]) .tr-field-error') || document.getElementById('cat-save-error');
   feedback.textContent=message;feedback.hidden=false;
 }
-function saveCategory(id = '') {
+function saveCategory(id = '', starter) {
   const name=validateCategoryField('cat-name'), budget=validateCategoryField('cat-budget'), customMonster=validateCategoryField('cat-monster');
   if([name,budget,customMonster].includes(null)){modal.querySelector('[aria-invalid="true"]')?.focus();return;}
   const cat=S.categories.find(c=>c.id===id);
@@ -632,10 +803,22 @@ function saveCategory(id = '') {
   if(!CATEGORY_GLYPHS.some(g=>g[0]===glyph)&&glyph!==cat?.glyph){categorySaveError(trText('กรุณาเลือกไอคอนหมวด','Choose a category icon'));return;}
   const slime=document.getElementById('cat-monster-type').value==='slime';
   const monster=customMonster||name;
-  const data={name:cat&&name===categoryText(cat.name)?cat.name:{th:name,en:name},glyph,budget,
+  let savedName = {th:name,en:name};
+  if (cat && name === categoryText(cat.name)) {
+    savedName = cat.name;
+  } else if (starter && name === categoryText(starter)) {
+    savedName = {th:starter.th,en:starter.en};
+  }
+  const data={name:savedName,glyph,budget,
     monster:slime?{th:'สไลม์',en:'Slime'}:cat&&customMonster===categoryText(cat.monster)?cat.monster:{th:monster,en:monster}};
-  const next={...S,categories:id?S.categories.map(c=>c.id===id?{...c,...data}:c):[...S.categories,{id:truid(),...data}]};
+  const isFirst = !S.categories.length;
+  const savedId = id || truid();
+  const next={...S,categories:id?S.categories.map(c=>c.id===id?{...c,...data}:c):[...S.categories,{id:savedId,...data}]};
   if(!persistTreasuryEdit(next)){categorySaveError(trText('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง ข้อมูลที่กรอกยังอยู่','Could not save. Your draft is still here; please try again.'));return;}
+  if (isFirst) {
+    categoryState.add(savedId);
+    modalReturnFocus = {action:'expense', id:savedId};
+  }
   sectionState.set('wards',true);categoryFilter='all';closeModal();render();toast(st().trLogged);
 }
 function confirmCategoryDeletion(id) {
@@ -736,7 +919,8 @@ document.getElementById('app').addEventListener('click', event => {
   switch (button.dataset.action) {
     case 'income': editIncome(); break;
     case 'expense': openExpenseForm(id); break;
-    case 'category': openCategoryForm(id); break;
+    case 'category': openCategoryForm(id, button.dataset.starter); break;
+    case 'guide': openBudgetGuide(); break;
     case 'bill': openBillForm(id); break;
     case 'pay': payBill(id); break;
     case 'close-month': closeMonth(); break;
@@ -749,7 +933,7 @@ window.monthKey = monthKey;
 window.totalSpent = totalSpent;
 window.catSpent = catSpent;
 window.setTheme = setTheme;
-for (const breakpoint of [600,1100]) matchMedia('(min-width: '+breakpoint+'px)').addEventListener('change',()=>render());
+for (const breakpoint of [600,1024,1100]) matchMedia('(min-width: '+breakpoint+'px)').addEventListener('change',()=>render());
 
 setTheme(currentGlobalTheme('tavern'));
 render();

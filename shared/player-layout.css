@@ -37,3 +37,107 @@ cq-footer { display:block; }
   .cq-footer p { gap:8px; }
   .cq-footer p::before,.cq-footer p::after { flex-basis:24px; }
 }
+
+/* Game banners share Treasury's center wash and title, description and action slots. */
+.cq-game-banner {
+  --cq-banner-icon-size: 40px;
+  --cq-banner-wash-strength: 56%;
+  --cq-banner-wash-inset: var(--cq-banner-side-fade, 35%);
+  --cq-banner-wash-color: color-mix(in srgb, var(--cq-banner-wash, rgb(255 246 216 / .45)) var(--cq-banner-wash-strength), var(--cq-banner-edge, transparent));
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template: "title actions" "description description" / minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  row-gap: 10px;
+  min-height: var(--cq-hero-height);
+  padding: 22px 24px var(--cq-banner-bottom-pad, 22px);
+  border: 1px solid var(--border);
+  border-radius: var(--cq-hero-radius);
+  color: var(--cq-banner-copy, #46331b);
+  background-color: var(--panel);
+  background-image: linear-gradient(
+    90deg,
+    var(--cq-banner-edge, transparent),
+    var(--cq-banner-wash-color) var(--cq-banner-wash-inset),
+    var(--cq-banner-wash-color) calc(100% - var(--cq-banner-wash-inset)),
+    var(--cq-banner-edge, transparent)
+  ), var(--cq-banner-art);
+  background-position: center, var(--cq-banner-position, center 49%);
+  background-repeat: no-repeat;
+  background-size: auto, cover;
+}
+.cq-game-banner--with-summary { --cq-banner-bottom-pad: 58px; }
+.cq-game-banner-title {
+  grid-area: title;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--cq-banner-title, #8c5513);
+}
+.cq-game-banner-title h1 {
+  min-width: 0;
+  margin: 0;
+  font: 600 32px/1.25 var(--font-display);
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 var(--cq-banner-title-shadow, #ffedb9);
+}
+.cq-game-banner-icon {
+  display: block;
+  flex: none;
+  width: var(--cq-banner-icon-size);
+  height: var(--cq-banner-icon-size);
+  object-fit: contain;
+}
+.cq-game-banner-icon > :is(img, svg) { display: block; width: 100%; height: 100%; }
+.cq-game-banner-description {
+  grid-area: description;
+  justify-self: center;
+  max-width: 76ch;
+  margin: 0;
+  font: 400 13px/1.5 var(--font-body);
+  text-align: center;
+  text-wrap: balance;
+  text-shadow: 0 1px 2px var(--cq-banner-copy-shadow, transparent);
+}
+.cq-game-banner-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: 12px;
+}
+.cq-game-banner-summary { position: relative; margin-block-start: -36px; }
+[data-theme="dungeon"] .cq-game-banner {
+  --cq-banner-wash: rgb(20 18 31 / .76);
+  --cq-banner-edge: rgb(20 18 31 / .35);
+  --cq-banner-title: #f3cf7b;
+  --cq-banner-copy: #eee0bb;
+  --cq-banner-title-shadow: #14121fd9;
+  --cq-banner-copy-shadow: #14121fd9;
+}
+@media (max-width:1099px) {
+  .cq-game-banner {
+    grid-template: none / minmax(0, 1fr);
+    row-gap: 8px;
+    padding-inline: 16px;
+    background-position: center, var(--cq-banner-compact-position, center);
+  }
+  .cq-game-banner--with-summary { --cq-banner-bottom-pad: 50px; }
+  .cq-game-banner > :is(.cq-game-banner-title, .cq-game-banner-description, .cq-game-banner-actions) { grid-area: auto; }
+  .cq-game-banner-title h1 { font-size: 28px; }
+  .cq-game-banner-actions { justify-content: center; gap: 8px; margin-inline-start: 0; }
+  .cq-game-banner-summary { margin-block-start: -24px; }
+}
+@media (max-width:600px) {
+  .cq-game-banner { --cq-banner-icon-size: 33px; padding-block-start: 18px; }
+  .cq-game-banner-title { gap: 7px; }
+  .cq-game-banner-title h1 { font-size: 26px; }
+  p.cq-game-banner-description { max-width: 30ch; }
+}

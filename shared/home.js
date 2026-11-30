@@ -57,7 +57,8 @@
     const s = COPY[window.LANG === 'en' ? 'en' : 'th'];
     const profile = window.PointyProfileHub?.computeProfile?.() || {};
     const streak = read('pointy_profile_v1', {}).streak || profile.streak || 0;
-    const reminders = window.PointyProfileHub?.computeReminders?.() || [];
+    const reminderCount = window.PointyProfileHub?.computeReminders?.()?.length ?? 0;
+    const capped = reminderCount > 9;
     const dragons = (read('pointy_debt_v5', {}).dragons || []).filter(d => !d.archived && !d.slain);
     const balance = dragons.reduce((sum, d) => sum + Math.max(0, Number(d.balance) || 0), 0);
     const tr = read('pointy_treasury_v1', {});
@@ -73,7 +74,7 @@
     document.getElementById('home-actions').innerHTML = `<div class="ha-intro">${icon('compass')}<div><strong>${escape(s.ready)}</strong><p>${escape(s.readySub)}</p></div></div><div class="ha-links">
       ${action('resume', 'play', recent ? s.resume : s.start, recent ? s.resumeSub : s.startSub, recent || '/trip/')}
       ${action('party', 'split', s.party, s.partySub, '/trip/?action=new')}
-      ${action('reminders', 'scroll', s.reminders, s.remindersSub, null, reminders.length ? `<span class="ha-badge">${reminders.length > 9 ? '9+' : reminders.length}</span>` : '')}
+      ${action('reminders', 'scroll', s.reminders, s.remindersSub, null, reminderCount ? `<span class="ha-badge"${capped ? ' data-capped' : ''}>${capped ? '9+' : reminderCount}</span>` : '')}
     </div>`;
     const stats = [
       [['scroll', `${profile.quests || 0} ${s.quests}`], ['split', `${boardCount()} ${s.parties}`]],

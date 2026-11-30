@@ -90,7 +90,14 @@ for (const width of [1440, 768, 390]) test(`shared navigation works on all four 
   const nav = width === 390 ? '.mtabbar' : '.cq-nav';
   await page.goto('/?test=1'); await ready(page);
   for (const id of ['split', 'debt', 'treasury', 'compare', 'home']) {
-    await page.locator(`${nav} [data-mtab="${id}"]`).click(); await ready(page);
+    const link = page.locator(`${nav} [data-mtab="${id}"]`);
+    if (await link.isVisible()) {
+      await link.click();
+    } else {
+      await page.locator('.tb-burger').click();
+      await page.locator(`[data-mm-tab="${id}"]`).click();
+    }
+    await ready(page);
     await expect(page.locator(`${nav} [aria-current="page"]`)).toHaveAttribute('data-mtab', id);
     await noOverflow(page);
   }

@@ -1047,6 +1047,7 @@ async function createBoardFromChoose() {
       createdAt: Date.now(), urlLocked: true
     });
     S.tripName = name;
+    S.settings.entry = 'quick';
     ensureCampaignState();
     ensureAllCharacterIds();
     syncActiveCampaign();
@@ -1130,6 +1131,7 @@ async function confirmNewTrip() {
     createdAt: Date.now(),
     urlLocked: true
   });
+  S.settings.entry = 'quick';
   sessionStorage.setItem(ownerSessionKey(tripId), ownerToken);
   sessionStorage.setItem(adminSessionKey(), '1');
   sessionStorage.removeItem(adminLockKey());
@@ -1535,6 +1537,9 @@ function skinPickerHtml(hero) {
 
 function renderParty() {
   const account = accountHero();
+  const ownerName = TEST_MODE
+    ? (S.access?.ownerUids?.includes(readAccount()?.uid) ? account?.name : S.admin?.adminName)
+    : (hasCreatorAdmin() ? ledgerView.person : ledgerView?.owner);
   const needsGuestId = !!account;
   const idAddMode = needsGuestId && _addHeroMode !== 'guest';
   const guestAddMode = !needsGuestId || _addHeroMode === 'guest';
@@ -1543,6 +1548,9 @@ function renderParty() {
   const pending = PointyLogic.pendingSettlements(S);
   document.getElementById('party-count').textContent = S.participants.length;
   const grid = document.getElementById('party-grid');
+  grid.toggleAttribute('data-single-member', party.length === 1);
+  const firstMember = grid.closest('.board-page').hasAttribute('data-board-onboarding');
+  const detailsExpanded = grid.querySelector('[data-board-member-details]')?.getAttribute('aria-expanded') === 'true';
   const cards = party.map(hero => {
     const cls = CLASSES[hero.cls];
     const c = classColor(hero.cls);
@@ -1574,6 +1582,7 @@ function renderParty() {
       <div class="hero-name">${h(hero.name)}${former ? `<span class="char-id">${ledgerText('personLeft')}</span>` : isGuestHero ? `<span class="char-id">${h(t('guest_badge'))}</span>` : heroId ? `<a class="char-id" href="${h(characterProfileLink(heroId))}" title="Character Profile">#${h(heroId)}</a>` : ''}</div>
       <div class="hero-class-row">
         <span class="hero-class">${h(cls[LANG] || cls.th)}</span>
+        ${!isGuestHero && !former && hero.name === ownerName ? `<span class="board-owner-tag">${h(boardText('owner'))}</span>` : ''}
         ${S.settings.stats ? `<span class="rank-pill rank-${reward.frame}">${reward.glyph} ${h(rankTitle)}</span>` : ''}
       </div>
       ${S.settings.stats ? `<div class="bars">
@@ -1588,7 +1597,8 @@ function renderParty() {
           <span class="bar-val">${hero.level.into}/${hero.level.need}</span>
         </div>
       </div>` : ''}
-      <div class="hero-foot">
+      ${firstMember ? `<button type="button" class="board-member-details" data-board-member-details aria-controls="board-member-balance" aria-expanded="${detailsExpanded}" aria-label="${h(boardText('memberDetails'))}">${boardIcon('chevron')}</button>` : ''}
+      <div class="hero-foot" ${firstMember ? 'id="board-member-balance"' : ''}>
         <div class="mini-stat"><span>💰 ${t('gold')}</span><span>${money2(hero.paid)}</span></div>
         <div class="status-chip ${status.kind}" title="${status.kind === 'guardian' ? h(t('guardian_tip')) : status.kind === 'debt' ? h(t('debt_tip')) : ''}">
           <span>${status.icon}</span><span><strong>${status.label}</strong>${twoWay ? `<span>${money2(outgoing)} / ${money2(incoming)}</span>` : status.amt > 0 ? `<span>${status.kind === 'guardian' ? '+' : '−'}${money2(status.amt)}</span>` : ''}</span>
@@ -1617,7 +1627,7 @@ function renderParty() {
       <button type="button" id="confirm-hero-btn" class="btn-primary sm" onclick="requestHeroConfirmation()" ${idAddMode ? (/^\d{4}$/.test(_addHeroCharacterId) ? '' : 'disabled') : (_addHeroName.trim() && _addHeroClass && _addHeroGender ? '' : 'disabled')}>${t(idAddMode ? 'invite_hero' : 'confirm_hero')}</button>
     </div>
   </div>` : `<button type="button" class="add-hero" onclick="openAddHero()"><span>＋</span><span>${t('add_hero')}</span></button>`;
-  grid.innerHTML = cards + (TEST_MODE || ledgerCanEdit() && hasCreatorAdmin() ? add + heroPickerModal() + heroConfirmationModal() : '');
+  grid.innerHTML = cards + renderBoardFirstExpense() + (boardCanInvite() ? add + heroPickerModal() + heroConfirmationModal() : '');
 }
 function editBudget(name) {
   const id = 'budget-' + hashOf(name);
@@ -1810,13 +1820,21 @@ function renderShareChips() {
     `<button type="button" class="chip-all" data-entry-action="select-all-shares">${active.length === S.participants.length ? '✕' : '✓'} ${t('everyone')}</button>`;
 }
 function renderEntry() {
-  const available = ledgerCanEdit() && (TEST_MODE || ledgerView.person || hasCreatorAdmin()) && S.participants.length > 0;
-  document.getElementById('entry-section').style.display = available ? '' : 'none';
+  const available = boardCanAddExpense();
+  const entry = document.getElementById('entry-section');
+  entry.style.display = available ? '' : 'none';
   if (!available) return;
   const mode = S.settings.entry || 'form';
-  document.getElementById('entry-form-btn').classList.toggle('on', mode === 'form');
-  document.getElementById('entry-quick-btn').classList.toggle('on', mode === 'quick');
-  document.getElementById('entry-title').innerHTML = `<span class="board-heading-icon">${boardIcon('write')}</span>${mode === 'quick' ? boardText('quick') : boardText('add')}`;
+  const firstBoard = entry.closest('.board-page').hasAttribute('data-board-onboarding');
+  const showDate = firstBoard || mode === 'form';
+  entry.dataset.boardEntryMode = mode;
+  entry.toggleAttribute('data-board-entry-date', showDate);
+  for (const button of entry.querySelectorAll('[data-entry-mode]')) {
+    const selected = button.dataset.entryMode === mode;
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+  document.getElementById('entry-title').innerHTML = `<span class="board-heading-icon">${boardIcon('write')}</span>${!firstBoard && mode === 'quick' ? boardText('quick') : boardText('add')}`;
   const resetDraft = _resetEntryDraft;
   _resetEntryDraft = false;
   if (resetDraft) { _splitMode = 'equal'; _payerMode = 'one'; _splitWeights = {}; _payerAmounts = {}; _lootItems = []; _receiptData = null; _receiptPickerOpen = false; _expenseDate = ''; }
@@ -1826,12 +1844,15 @@ function renderEntry() {
   const prevIcon = questIconId(resetDraft ? QUEST_ICONS[0] : (document.getElementById('exp-icon-value')?.value || QUEST_ICONS[0]));
   const defaultPayer = ledgerView?.person || S.participants[0];
   const prevPayer = resetDraft ? defaultPayer : (document.getElementById('exp-payer')?.value || defaultPayer);
+  const viewer = TEST_MODE ? accountHero()?.name : ledgerView?.person;
   const split = _splitMode === 'items' || resetDraft || !document.getElementById('hidden-shares') ? ledgerActiveParticipants() : sharedBy();
+  entry.toggleAttribute('data-board-quick-start',
+    firstBoard && mode === 'quick' && split.length === 1 && _splitMode !== 'items' && _payerMode === 'one');
   const hiddenShares = S.participants.map(p => `<input type="checkbox" class="share-cb" value="${h(p)}" ${split.includes(p) ? 'checked' : ''}>`).join('');
   const iconPicker = `<div class="icon-picker ${_iconDropUp ? 'drop-up' : ''}" style="--icon-pop-max:${_iconPickerMax}px"><button class="icon-btn" data-entry-action="toggle-icon-picker" type="button" aria-label="${h(questIconLabel(prevIcon) || t('quest_name'))}">${questIconMarkup(prevIcon, 34)}</button>${_iconOpen ? `<div class="icon-pop labeled">${QUEST_ICONS.map(ic => `<button class="icon-opt ${questIconId(ic) === prevIcon ? 'on' : ''}" data-entry-action="pick-icon" data-icon="${h(ic)}" type="button" title="${h(questIconLabel(ic))}">${questIconMarkup(ic, 18)}<span class="io-lab">${h(questIconLabel(ic))}</span></button>`).join('')}</div>` : ''}</div><input type="hidden" id="exp-icon-value" value="${h(prevIcon)}">`;
   const payerBlock = `<div class="field board-payer">
     <div class="field-lab-row"><label>${t('who_paid')}</label><button type="button" class="mini-toggle" data-payer-mode="${_payerMode === 'one' ? 'multi' : 'one'}">${_payerMode === 'one' ? '＋ ' + t('multi_payer') : '↩ ' + t('one_payer')}</button></div>
-    ${_payerMode === 'one' ? `<select id="exp-payer" class="field-input" aria-label="${h(boardText('payer'))}">${S.participants.map(name => `<option value="${h(name)}" ${name === prevPayer ? 'selected' : ''}>${h(name)}</option>`).join('')}</select>` : `<input type="hidden" id="exp-payer" value="${h(prevPayer)}"><div class="payer-amts">${S.participants.map(name => `
+    ${_payerMode === 'one' ? `<div class="board-payer-select"><select id="exp-payer" class="field-input" aria-label="${h(boardText('payer'))}">${S.participants.map(name => `<option value="${h(name)}" ${name === prevPayer ? 'selected' : ''}>${h(name === viewer ? name + ' (' + boardText('self') + ')' : name)}</option>`).join('')}</select>${boardIcon('chevron')}</div>` : `<input type="hidden" id="exp-payer" value="${h(prevPayer)}"><div class="payer-amts">${S.participants.map(name => `
       <div class="payer-amt-row">${heroChip(name, numInput(_payerAmounts[name]) > 0, !numInput(_payerAmounts[name]), 'void(0)')}
         <div class="mini-gold"><span>฿</span><input class="payer-value" data-name="${h(name)}" type="text" inputmode="decimal" value="${h(fmtInput(_payerAmounts[name] || ''))}" placeholder="0"></div>
       </div>`).join('')}<div id="pay-total" class="pay-total"></div></div>`}
@@ -1851,22 +1872,20 @@ function renderEntry() {
   </div>`;
   const receiptField = renderReceiptField();
   const amountAttrs = _splitMode === 'items' ? 'readonly aria-readonly="true"' : '';
-  document.getElementById('entry-body').innerHTML = mode === 'quick' ? `
-    <div class="quick-amount"><span>฿</span><input id="exp-amount" type="text" inputmode="decimal" value="${h(fmtInput(prevAmt))}" placeholder="0" ${amountAttrs}></div>
-    <div class="qf-top">${iconPicker}<div class="field grow"><input class="field-input" id="exp-desc" maxlength="120" value="${h(prevDesc)}" placeholder="${h(t('placeholder_desc'))}"></div></div>
-    ${receiptField}
-    ${payerBlock}
-    ${shareBlock}
-    <button class="btn-primary big" data-entry-action="add-expense">＋ ${boardText('save')}</button>` : `
-    <div class="board-entry-grid">
-      <div class="board-description">${iconPicker}<div class="field grow"><label for="exp-desc">${boardText('description')}</label><input class="field-input" id="exp-desc" maxlength="120" value="${h(prevDesc)}" placeholder="${h(t('placeholder_desc'))}"></div></div>
-      <div class="field"><label for="exp-amount">${boardText('amount')}</label><div class="gold-in"><span>฿</span><input class="field-input" id="exp-amount" type="text" inputmode="decimal" value="${h(fmtInput(prevAmt))}" placeholder="0.00" ${amountAttrs}></div></div>
-      <div class="field board-date"><label for="exp-date">${t('date_label')} <span class="lab-hint">${t('date_optional')}</span></label><input class="field-input" id="exp-date" type="datetime-local" value="${h(prevDate)}"></div>
-    ${payerBlock}
+  document.getElementById('entry-body').innerHTML = `
+    <div class="board-entry-grid board-entry-primary">
+      <div class="board-description">${iconPicker}<div class="field grow"><label for="exp-desc">${boardText('description')}</label><input class="field-input" id="exp-desc" maxlength="120" value="${h(prevDesc)}" placeholder="${h(t('placeholder_desc'))}" aria-label="${h(boardText('description'))}"></div></div>
+      <div class="field"><label for="exp-amount">${boardText('amount')}</label><div class="gold-in"><span aria-hidden="true">฿</span><input class="field-input" id="exp-amount" type="text" inputmode="decimal" value="${h(fmtInput(prevAmt))}" placeholder="0.00" aria-label="${h(boardText('amount'))}" ${amountAttrs}></div></div>
     </div>
-    ${shareBlock}
-    ${receiptField}
-    <div class="board-entry-actions"><button type="button" class="btn-ghost" data-entry-action="reset-draft">${boardText('reset')}</button><button class="btn-primary big" data-entry-action="add-expense">＋ ${boardText('save')}</button></div>`;
+    <div id="entry-details">
+      <div class="board-entry-grid board-entry-secondary">
+        ${showDate ? `<div class="field board-date"><label for="exp-date">${t('date_label')} <span class="lab-hint">${t('date_optional')}</span></label><input class="field-input" id="exp-date" type="datetime-local" value="${h(prevDate)}"></div>` : ''}
+        ${payerBlock}
+      </div>
+      ${shareBlock}
+      ${receiptField}
+      <div class="board-entry-actions"><button type="button" class="btn-ghost" data-entry-action="reset-draft">${boardText('reset')}</button><button type="button" class="btn-primary big" data-entry-action="add-expense">${boardIcon('plus')}${boardText('save')}</button></div>
+    </div>`;
   updateSplitInfo(); if (_splitMode !== 'items') renderShareChips();
   if (!TEST_MODE && !hasCreatorAdmin()) {
     const payer = document.getElementById('exp-payer');
@@ -2095,7 +2114,7 @@ function renderLog(party) {
   const total = S.expenses.reduce((a,e) => a + e.amount, 0);
   document.getElementById('party-total').textContent = money2(total);
   const el = document.getElementById('quest-log');
-  if (!S.expenses.length) { el.innerHTML = `<div class="empty">⚔️ ${t('no_quests')}</div>`; return; }
+  if (!S.expenses.length) { el.innerHTML = boardEmptyExpenses('log'); return; }
   const query = (document.getElementById('board-log-search')?.value || '').trim().toLocaleLowerCase();
   const filter = document.getElementById('board-log-filter')?.value || '';
   const entries = S.expenses.slice().reverse().filter(e => (!query || e.desc.toLocaleLowerCase().includes(query)) && (!filter || payerMap(e)[filter] > 0));
@@ -2162,8 +2181,11 @@ async function confirmTributePaid() {
   settleOne(key, from, to);
 }
 function renderSettlement(party) {
-  document.getElementById('settle-list-btn').classList.toggle('on', (S.settings.settleView || 'list') === 'list');
-  document.getElementById('settle-map-btn').classList.toggle('on', S.settings.settleView === 'map');
+  for (const button of document.querySelectorAll('#settle-panel [data-settle-view]')) {
+    const selected = button.dataset.settleView === (S.settings.settleView || 'list');
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
   const el = document.getElementById('settle-body');
   const records = (S.settlementRecords || []).filter(tx => tx && typeof tx === 'object');
   const history = records.length ? `<details class="board-repayment-history"><summary>${ledgerText('repayments')} (${records.length})</summary>
@@ -2176,7 +2198,7 @@ function renderSettlement(party) {
     </div>`).join('')}</details>` : '';
   const note = `<p class="board-repayment-note">${LANG === 'en' ? 'Balances include recorded repayments. Editing or deleting an expense keeps money already repaid; overpayments become refunds.' : 'ยอดนี้หักเงินที่คืนแล้ว การแก้หรือลบรายจ่ายจะไม่ล้างประวัติการคืนเงิน หากคืนเกินจะแสดงยอดที่ต้องคืนกลับ'}</p>${history}`;
   const pending = ledgerPendingRepayments();
-  if ((!S.expenses.length && !records.length) || party.length < 2) { el.innerHTML = `<div class="empty">${t('no_quests')}</div>${pending}`; return; }
+  if (!S.expenses.length && !records.length) { el.innerHTML = boardEmptyExpenses('settlement') + pending; return; }
   const txns = PointyLogic.pendingSettlements(S);
   if (!txns.length) {
     el.innerHTML = `<div class="settled"><div class="emoji">🛡️✨</div><div class="title">${t('settled_msg')}</div><div class="sub">${t('rest_msg')}</div></div>${pending}${note}`;

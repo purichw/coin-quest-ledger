@@ -1,36 +1,234 @@
 /* Price Arena owns its page, forms and offer disclosures. Shared navigation stays in navigation.css. */
-#compare-view { max-width: var(--cq-frame); margin: var(--cq-page-top) auto 0; padding: 0 var(--cq-gutter) 54px; background: var(--panel); min-height: calc(100vh - 68px); }
+#compare-view {
+  --arena-muted: color-mix(in srgb, var(--ink) 70%, var(--ink-soft));
+  --arena-select: #18775a;
+  --arena-paper: var(--panel);
+  --arena-paper-light: var(--panel-in);
+  --arena-paper-depth: var(--panel-2);
+  --arena-paper-edge: var(--border);
+  max-width: var(--cq-frame);
+  min-height: calc(100svh - 68px - var(--cq-page-top));
+  margin: var(--cq-page-top) auto 0;
+  padding: 4px var(--cq-gutter) 6px;
+  border-radius: 14px;
+  background: radial-gradient(90% 60% at 50% 41%, var(--arena-paper-light), transparent), var(--arena-paper);
+  box-shadow: 0 8px 24px #593c161a;
+}
+[data-theme="tavern"] #compare-view {
+  --arena-paper: #fbf1df;
+  --arena-paper-light: #fff9ee;
+  --arena-paper-depth: #f7e8ce;
+  --arena-paper-edge: #dfc49b;
+}
 #compare-view .cq-icon { width: 20px; height: 20px; flex-shrink: 0; }
 #compare-view button, #compare-view summary, #compare-view input, #compare-view select { -webkit-tap-highlight-color: transparent; }
 #compare-view :is(button, summary, input, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 #compare-view button { font-family: var(--font-body); }
 #compare-view :is(.btn-primary, .btn-ghost, .btn-chip, .btn-danger) { display: inline-flex; justify-content: center; align-items: center; gap: 7px; border: 1px solid var(--border-strong); border-radius: 9px; min-height: 44px; padding: 8px 14px; font-size: 14px; font-weight: 600; line-height: 1.4; cursor: pointer; }
-#compare-view .btn-primary { background: linear-gradient(120deg, #228967, #126d50); color: white; border-color: #11684c; box-shadow: 0 2px 4px #25482825; }
-#compare-view .btn-primary:hover { background: #116d4e; }
-#compare-view :is(.btn-ghost, .btn-chip) { background: var(--panel-in); color: var(--ink); }
-#compare-view :is(.btn-ghost, .btn-chip):hover { background: var(--panel-2); }
+#compare-view .btn-primary { background: linear-gradient(155deg, #1a825b, #086045); color: white; border-color: #0e6249; box-shadow: inset 0 1px #c8f0d466, inset 0 -2px #06433259, 0 3px 5px #1d422434; }
+#compare-view .btn-primary:hover:not(:disabled) { background: #11694c; }
+#compare-view :is(.btn-ghost, .btn-chip) { background: linear-gradient(var(--arena-paper-light), var(--arena-paper)); color: var(--ink); box-shadow: inset 0 1px color-mix(in srgb, var(--panel-in) 75%, transparent), 0 2px 3px #60401915; }
+#compare-view :is(.btn-ghost, .btn-chip):hover:not(:disabled) { background: var(--panel-2); }
+#compare-view button:disabled { box-shadow: none; }
 #compare-view .btn-danger { background: var(--hp); color: white; }
-:where(#compare-view) .arena-hero { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: var(--cq-hero-height); padding: 26px 195px; color: #302714; background: radial-gradient(ellipse at 50% 70%, #fff9e2d9 0, #fff9e26b 28%, transparent 64%), var(--cq-art-price) center 48% / cover; border: 1px solid var(--border); border-radius:var(--cq-hero-radius); }
-:where(#compare-view) .arena-hero::after { content: ''; position: absolute; inset: auto 0 0; height: 50px; background: linear-gradient(transparent, var(--panel)); pointer-events: none; }
-:where(#compare-view) .arena-hero > * { position: relative; z-index: 1; }
-:where(#compare-view) .arena-crest { margin-bottom: 3px; color: #493316; }
-#compare-view .arena-crest .cq-icon { width: 50px; height: 50px; filter: drop-shadow(0 2px 0 #fff8da); }
-:where(#compare-view) .arena-hero h1 { margin: 0 0 5px; font: 600 32px/1.35 var(--font-display); text-shadow: 0 1px 9px #fff7de; }
-:where(#compare-view) .arena-hero p { margin: 0; text-align: center; font-size: 15px; line-height: 1.5; color: #59472e; }
-#compare-view .arena-help { position: absolute; right: 24px; top: 20px; background: #fcf4df; color: #4d3922; }
-#compare-view .arena-new { position: absolute; right: 24px; bottom: 20px; min-width: 164px; }
-:where(#compare-view) .arena-new > span { font-size: 22px; font-weight: 400; }
-:where(#compare-view) .arena-content { padding: 0; }
-:where(#compare-view) .arena-toolbar { display: flex; align-items: center; gap: 12px; padding: 18px 0; }
-:where(#compare-view) .arena-filters { display: flex; gap: 4px; margin-right: auto; }
-:where(#compare-view) .arena-filters button { display: flex; align-items: center; gap: 7px; min-height: 42px; padding: 7px 14px; border: 1px solid transparent; background: transparent; color: var(--ink-soft); border-radius: 10px; font-size: 14px; font-weight: 600; white-space: nowrap; }
-:where(#compare-view) .arena-filters button[aria-pressed="true"] { color: var(--ink); border-color: #81a58c; background: var(--panel-in); box-shadow: 0 2px 4px #75571a0d; }
-:where(#compare-view) .arena-filters button span { border-radius: 20px; background: var(--panel-2); min-width: 19px; padding: 0 5px; font: 600 11px/19px var(--font-stat); text-align: center; }
-:where(#compare-view) .arena-filters button[aria-pressed="true"] span { color: white; background: #197450; }
-:where(#compare-view) .arena-search { display: flex; align-items: center; gap: 8px; background: var(--panel-in); border: 1px solid var(--border); border-radius: 9px; padding: 0 10px; width: 220px; min-width: 0; }
-:where(#compare-view) .arena-search svg { width: 18px; height: 18px; fill: none; stroke: var(--ink-soft); stroke-width: 1.6; flex-shrink: 0; }
-:where(#compare-view) .arena-search input { min-width: 0; width: 100%; background: transparent; border: 0; color: var(--ink); font: 14px var(--font-body); min-height: 42px; }
-#compare-view #arena-sort { width: 185px; font-size: 13px; }
+#compare-view .arena-hero {
+  --cq-banner-art: var(--cq-art-price);
+  --cq-banner-icon-size: 47px;
+  --cq-banner-compact-position: center 47%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+  padding: 20px;
+  isolation: isolate;
+}
+#compare-view .arena-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 56px;
+  border-radius: 0 0 var(--cq-hero-radius) var(--cq-hero-radius);
+  background: linear-gradient(to top, var(--arena-paper), transparent);
+  pointer-events: none;
+}
+[data-theme="tavern"] #compare-view .arena-hero { --cq-banner-title: #3c2913; --cq-banner-copy: #48351d; }
+#compare-view .arena-hero .cq-game-banner-title { flex-direction: column; gap: 7px; }
+#compare-view .arena-hero h1 { font-size: clamp(29px, 2.5vw, 36px); }
+#compare-view .arena-hero .cq-game-banner-description { font-size: 15px; }
+#compare-view .arena-crest .cq-icon { width: 100%; height: 100%; }
+#compare-view .arena-hero .cq-game-banner-actions {
+  position: absolute;
+  inset: 18px 22px 18px auto;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  margin: 0;
+  pointer-events: none;
+}
+#compare-view .arena-hero .cq-game-banner-actions button { pointer-events: auto; }
+#compare-view .arena-new { min-width: 156px; min-height: 48px; font-size: 16px; }
+#compare-view .arena-help .cq-icon { width: 17px; height: 17px; }
+#compare-view .arena-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 8px 8px;
+}
+#compare-view .arena-filters { display: flex; align-items: stretch; gap: 5px; }
+#compare-view .arena-filters button {
+  gap: 7px;
+  min-height: 44px;
+  padding: 6px 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel-2) 32%, transparent);
+  color: var(--arena-muted);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+#compare-view .arena-filters button:hover { background: var(--panel-2); }
+#compare-view .arena-filters button[aria-pressed="true"] { color: var(--ink); border-color: var(--arena-select); background: var(--panel-in); box-shadow: 0 2px 4px #75571a16; }
+#compare-view .arena-filters button span { border-radius: 20px; background: var(--panel-2); min-width: 20px; padding: 0 5px; font: 600 12px/20px var(--font-stat); text-align: center; }
+#compare-view .arena-filters button[aria-pressed="true"] span { color: white; background: #127354; }
+#compare-view .arena-tools { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; width: min(100%, 444px); }
+#compare-view :is(.arena-search, .arena-sort-control) { min-width: 0; }
+#compare-view .arena-search,
+#compare-view #arena-sort {
+  min-height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background-color: var(--panel-in);
+  box-shadow: 0 2px 3px #67491c12;
+}
+#compare-view .arena-search { display: flex; align-items: center; gap: 9px; padding: 0 11px; }
+#compare-view .arena-search .cq-icon { width: 17px; height: 17px; color: var(--arena-muted); }
+#compare-view .arena-search input { min-height: 42px; width: 100%; padding: 0; background: transparent; border: 0; color: var(--ink); font: 15px var(--font-body); }
+#compare-view .arena-search input::placeholder { color: var(--arena-muted); opacity: 1; }
+#compare-view .arena-search:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+#compare-view .arena-search input:focus-visible { outline: none; }
+#compare-view .arena-sort-control { position: relative; }
+#compare-view #arena-sort {
+  width: 100%;
+  padding-block: 0;
+  padding-inline-start: 73px;
+  background-image: none;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+  text-align-last: start;
+}
+#compare-view :lang(en) #arena-sort { padding-inline-start: 49px; }
+#compare-view .arena-sort-control > :is(.cq-icon, span) {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#compare-view .arena-sort-control > .cq-icon { inset-inline-end: 11px; width: 18px; height: 18px; color: var(--ink); }
+#compare-view .arena-sort-control > span { inset-inline-start: 12px; color: var(--ink); font-size: 14px; }
+#compare-view .arena-status {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#compare-view .arena-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 5px;
+  padding: 2px 12px 0;
+}
+#compare-view .arena-empty-art { display: block; width: min(100%, clamp(365px, 32vw, 450px)); height: auto; }
+#compare-view .arena-empty h2 { max-width: 100%; margin: 0; font: 600 clamp(24px, 2.3vw, 33px)/1.3 var(--font-display); }
+#compare-view .arena-empty p { max-width: 47ch; margin: 0; color: var(--arena-muted); font-size: 17px; line-height: 1.48; text-wrap: balance; }
+#compare-view .arena-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 15px; }
+#compare-view .arena-empty-actions button { min-height: 52px; padding-inline: 20px; font-size: 18px; font-weight: 700; }
+#compare-view .arena-empty-actions .btn-primary { min-width: 248px; }
+#compare-view .arena-empty-actions .btn-ghost { min-width: 181px; }
+#compare-view .arena-empty-actions .cq-icon { width: 23px; height: 23px; }
+#compare-view .arena-empty-compact { gap: 9px; padding-block: clamp(30px, 6vw, 72px); }
+#compare-view .arena-empty-compact > .cq-icon { width: 36px; height: 36px; color: var(--arena-muted); }
+#compare-view .arena-empty-compact h2 { font-size: clamp(21px, 2.1vw, 28px); }
+#compare-view .arena-empty-compact .btn-ghost { margin-top: 7px; }
+#compare-view .arena-starters {
+  display: grid;
+  grid-template: "head examples" "tiles tiles" / minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px 14px;
+  width: calc(100% - clamp(24px, 7vw, 100px));
+  margin: 27px auto 0;
+  padding: 9px 18px 17px;
+  border: 1px solid var(--arena-paper-edge);
+  border-radius: 15px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--arena-paper) 70%, var(--arena-paper-depth)), var(--arena-paper-depth));
+}
+#compare-view .arena-starters-head { grid-area: head; display: flex; align-items: center; gap: 9px; }
+#compare-view .arena-starters-head > .cq-icon { width: 30px; height: 30px; }
+#compare-view .arena-starters-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+#compare-view .arena-starters h2 { margin: 0; font: 600 19px/1.35 var(--font-display); }
+#compare-view .arena-starters p,
+#compare-view .arena-examples-intro { margin: 0; color: var(--arena-muted); font-size: 15px; }
+#compare-view .arena-starter-grid {
+  --arena-starter-columns: 5;
+  --arena-starter-gap: 12px;
+  grid-area: tiles;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--arena-starter-gap);
+}
+#compare-view .arena-starter {
+  flex: 0 0 calc((100% - (var(--arena-starter-columns) - 1) * var(--arena-starter-gap)) / var(--arena-starter-columns));
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--arena-paper-edge);
+  border-radius: 13px;
+  color: var(--ink);
+  text-align: start;
+  background: linear-gradient(150deg, var(--arena-paper-light), var(--arena-paper));
+  box-shadow: inset 0 1px color-mix(in srgb, var(--arena-paper-light) 80%, white 20%), inset 0 -1px #96704514, 0 2px 3px #6347191c;
+}
+#compare-view .arena-starter:hover { border-color: var(--arena-select); }
+#compare-view .arena-category-art { display: block; flex: none; object-fit: contain; }
+#compare-view .arena-starter .arena-category-art { width: 52px; height: 52px; }
+#compare-view .arena-starter-copy { display: grid; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+#compare-view .arena-starter-copy > :is(strong, small) { text-wrap: balance; }
+#compare-view .arena-starter-copy strong { font-size: 15px; font-weight: 700; }
+#compare-view .arena-starter-copy small { color: var(--arena-muted); font-size: 12px; }
+#compare-view .arena-examples-link {
+  grid-area: examples;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--arena-select);
+  font-size: 15px;
+  font-weight: 700;
+}
+#compare-view .arena-examples-link:hover { text-decoration: underline; }
+#compare-view .arena-examples-link .cq-icon { width: 17px; height: 17px; transform: rotate(-90deg); }
+#compare-view #arena-dialog .arena-starter-grid { --arena-starter-columns: 2; margin-top: 13px; }
+[data-theme="dungeon"] #compare-view { --arena-select: #8edeaf; }
+[data-theme="dungeon"] #compare-view .arena-hero { --cq-banner-wash: rgb(20 18 31 / .86); --cq-banner-wash-strength: 76%; }
 :where(#compare-view) .cmp-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 :where(#compare-view) .cmp-card { position: relative; border: 1px solid var(--border); background: linear-gradient(145deg, var(--panel-in), var(--panel)); border-radius: 15px; box-shadow: 0 2px 5px #74501f0a; padding: 20px; min-width: 0; }
 :where(#compare-view) .cmp-head { display: flex; align-items: center; gap: 13px; margin-bottom: 22px; }
@@ -70,20 +268,15 @@
 :where(#compare-view) .value-fill { display: block; width: 94%; height: 100%; border-radius: 4px; background: #368453; }
 :where(#compare-view) .offer-arrow { display: none; }
 #compare-view .card-add-bottom, .offer-disclosure { display: none; }
-:where(#compare-view) .add-cmp { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 126px; margin-top: 22px; border: 1.5px dashed var(--border-strong); border-radius: 12px; color: var(--ink-soft); background: color-mix(in srgb, var(--panel-2), transparent 75%); font-size: 16px; font-weight: 500; }
-:where(#compare-view) .add-cmp > span { font: 38px/1 var(--font-body); }
-:where(#compare-view) .add-cmp:hover { color: var(--accent); border-color: var(--accent); }
-:where(#compare-view) .empty { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 30px; color: var(--ink-soft); font-size: 14px; }
-:where(#compare-view) .empty strong { color: var(--ink); font-size: 17px; }
-:where(#compare-view) .empty-offers { padding: 14px; }
-#compare-view .empty > .cq-icon { width: 40px; height: 40px; }
+#compare-view .add-cmp { display: flex; width: fit-content; margin: 20px auto 0; }
+:where(#compare-view) .empty-offers { padding: 14px; color: var(--arena-muted); font-size: 14px; text-align: center; }
 /* Native dialog supplies focus containment, Escape and a proper modal top layer. */
 :where(#compare-view) #arena-dialog { width: min(580px, calc(100% - 28px)); max-height: calc(100dvh - 40px); border: 1px solid var(--border-strong); border-radius: 18px; padding: 24px; color: var(--ink); background: var(--panel); box-shadow: 0 18px 70px #0007; overscroll-behavior: contain; }
 :where(#compare-view) #arena-dialog::backdrop { background: #1c180ec2; backdrop-filter: blur(3px); }
 :where(#compare-view) .arena-dialog-head { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
 :where(#compare-view) .arena-dialog-head h2 { font: 500 21px/1.4 var(--font-display); margin: 0; flex: 1; overflow-wrap: anywhere; }
 #compare-view .dialog-close { width: 44px; padding: 8px; flex-shrink: 0; }
-#compare-view :is(.input, .select, .num) { background: var(--panel-in); border: 1px solid var(--border-strong); border-radius: 9px; color: var(--ink); min-height: 44px; font: 14px var(--font-body); max-width: 100%; }
+#compare-view :is(.input, .select, .num) { background-color: var(--panel-in); border: 1px solid var(--border-strong); border-radius: 9px; color: var(--ink); min-height: 44px; font: 14px var(--font-body); max-width: 100%; }
 #compare-view .input { width: 100%; padding: 9px 12px; min-width: 0; }
 #compare-view .select { width: 100%; padding: 9px 24px; text-align: center; text-align-last: center; }
 #compare-view select option { text-align: center; }
@@ -122,25 +315,38 @@
 :where(#compare-view) .remove-offer summary { color: var(--hp); cursor: pointer; padding: 8px 0; }
 :where(#compare-view) .arena-help-steps { padding-left: 24px; }
 :where(#compare-view) .arena-help-steps li { padding: 0 0 14px 6px; }
-:where(#compare-view) .arena-help-steps p { color: var(--ink-soft); margin: 4px 0 0; font-size: 14px; line-height: 1.65; }
-[data-theme="dungeon"] :where(#compare-view) .arena-hero { background-image: radial-gradient(ellipse at 50% 60%, #14121fb3, #14121f33), var(--cq-art-price); color: #f3ead2; }
-[data-theme="dungeon"] :where(#compare-view) .arena-hero :is(p, .arena-crest) { color: #f3ead2; }
-[data-theme="dungeon"] :where(#compare-view) .arena-hero h1 { text-shadow: 0 2px 7px #111; }
+:where(#compare-view) .arena-help-steps p { color: var(--arena-muted); margin: 4px 0 0; font-size: 14px; line-height: 1.65; }
 [data-theme="dungeon"] :where(#compare-view) .cmp-save { background: #243d34; color: #a9e3b1; }
 [data-theme="dungeon"] :where(#compare-view) .of-save { color: #97dba5; }
 [data-theme="dungeon"] :where(#compare-view) .of-tag:not(.equal) { color: #ff9e91; }
 [data-theme="dungeon"] :where(#compare-view) .offer-row.best { border-color: #9f8240; }
+@media (min-width: 1024px) {
+  :where(#compare-view) .offer-list > .offer-row:last-child:nth-child(3n + 1) { grid-column: 2; }
+}
+@media (min-width: 1024px) and (max-width: 1199px) {
+  #compare-view {
+    --cq-hero-height: 204px;
+    --cq-page-top: 10px;
+    width: calc(100% - 2 * var(--cq-gutter));
+    padding-inline: clamp(20px, 2.2vw, 26px);
+  }
+  #compare-view .arena-toolbar { padding-block: 13px 5px; }
+  #compare-view .arena-empty-actions { margin-top: 10px; }
+  #compare-view .arena-empty-actions button { min-height: 46px; font-size: 16px; }
+  #compare-view .arena-starters { width: calc(100% - 64px); margin-top: 20px; padding-block: 6px 12px; row-gap: 5px; }
+  #compare-view .arena-starter { min-height: 64px; padding: 6px 7px; gap: 7px; }
+  #compare-view .arena-starter .arena-category-art { width: 48px; height: 48px; }
+}
 @media (max-width: 1023px) {
   #compare-view { max-width: 850px; }
-  :where(#compare-view) .arena-hero { min-height: var(--cq-hero-height); padding: 20px 24px 66px; }
-  :where(#compare-view) .arena-hero h1 { font-size: 28px; }
-  #compare-view .arena-help { top: 14px; right: 16px; font-size: 12px; min-height: 40px; padding: 7px 10px; }
-  #compare-view .arena-new { bottom: 12px; left: 24px; right: 24px; }
-  :where(#compare-view) .arena-content { padding: 0; }
-  :where(#compare-view) .arena-toolbar { display: grid; grid-template-columns: minmax(0,1fr) 180px; gap: 10px; padding: 14px 0; }
-  :where(#compare-view) .arena-filters { grid-column: 1 / -1; justify-content: space-between; margin: 0; }
-  :where(#compare-view) .arena-filters button { flex: 1; justify-content: center; }
-  :where(#compare-view) .arena-search, #compare-view #arena-sort { width: 100%; }
+  #compare-view .arena-hero .cq-game-banner-description { max-width: 36ch; }
+  #compare-view .arena-toolbar { display: grid; justify-content: stretch; justify-items: start; gap: 10px; padding: 16px 9px 18px; }
+  #compare-view .arena-tools { width: min(100%, 690px); justify-self: center; grid-template-columns: minmax(0, 1fr) minmax(195px, 31%); }
+  #compare-view .arena-empty-art { width: min(100%, 460px); }
+  #compare-view .arena-starters { width: calc(100% - 34px); }
+  #compare-view .arena-starters-copy { flex-direction: column; align-items: start; }
+  #compare-view .arena-starters .arena-starter-grid { --arena-starter-columns: 3; }
+  #compare-view .arena-starters .arena-starter:nth-child(n + 4) { --arena-starter-columns: 2; }
   :where(#compare-view) .cmp-card { padding: 16px; }
   :where(#compare-view) .cmp-head { gap: 10px; margin-bottom: 14px; }
   :where(#compare-view) .cmp-name { font-size: 19px; }
@@ -161,21 +367,87 @@
   #compare-view .offer-arrow .cq-icon { width: 16px; height: 16px; transform: rotate(-90deg); }
   #compare-view .card-add-bottom { display: flex; width: 100%; min-height: 40px; margin-top: 10px; background: transparent; border-color: var(--border); }
 }
+@media (min-width: 768px) and (max-width: 1023px) {
+  #compare-view { --cq-hero-height: clamp(228px, 29vw, 254px); }
+}
+@media (max-width: 767px) {
+  #compare-view .arena-hero {
+    --cq-banner-icon-size: 42px;
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 46px 14px 62px;
+  }
+  #compare-view .arena-hero h1 { font-size: clamp(25px, 6.6vw, 30px); }
+  #compare-view .arena-hero .cq-game-banner-description { max-width: 30ch; line-height: 1.42; }
+  #compare-view .arena-hero .cq-game-banner-actions { inset: 10px 12px 12px auto; }
+  #compare-view .arena-new { min-width: 138px; }
+  #compare-view .arena-starters .arena-starter-grid { --arena-starter-columns: 2; }
+}
 @media (max-width: 600px) {
-  #compare-view { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
-  :where(#compare-view) .arena-hero { min-height: var(--cq-hero-height); padding: 34px 14px 66px; background-size: auto 100%; background-image: radial-gradient(ellipse at 50% 58%, #fff9e2ed 0, #fff9e299 32%, transparent 68%), var(--cq-art-price); }
-  #compare-view .arena-crest .cq-icon { width: 34px; height: 34px; }
-  :where(#compare-view) .arena-hero h1 { font-size: 27px; }
-  :where(#compare-view) .arena-hero p { font-size: 13px; max-width: 320px; }
-  #compare-view .arena-help { top: 7px; right: 10px; padding: 4px 7px; min-height: 30px; font-size: 10px; }
-  #compare-view .arena-help .cq-icon { width: 14px; height: 14px; }
-  #compare-view .arena-new { right: 14px; left: 14px; bottom: 12px; }
-  :where(#compare-view) .arena-content { padding: 0; }
-  :where(#compare-view) .arena-toolbar { grid-template-columns: minmax(0,1fr) 128px; gap: 8px; padding: 10px 0 14px; }
-  :where(#compare-view) .arena-filters { gap: 2px; }
-  :where(#compare-view) .arena-filters button { padding: 6px; font-size: 13px; gap: 5px; }
-  #compare-view #arena-sort { font-size: 11px; padding: 8px 6px; }
-  :where(#compare-view) .arena-search input { font-size: 13px; }
+  #compare-view {
+    border-radius: 0;
+    padding-block-start: 0;
+    padding-block-end: calc(65px + env(safe-area-inset-bottom)) !important;
+    box-shadow: none;
+  }
+  #compare-view .arena-hero {
+    --cq-banner-art: url("/assets/price-reference/market-banner-mobile.webp");
+    --cq-banner-compact-position: center;
+    --cq-banner-icon-size: 44px;
+    margin-inline: calc(-1 * var(--cq-gutter));
+    border-inline: 0;
+    border-radius: 0 0 var(--cq-hero-radius) var(--cq-hero-radius);
+    padding: 39px 14px 61px;
+  }
+  #compare-view .arena-hero h1 { font-size: clamp(25px, 7.1vw, 30px); }
+  #compare-view .arena-hero .cq-game-banner-description { font-weight: 500; }
+  #compare-view .arena-new { font-size: 17px; font-weight: 700; }
+  #compare-view .arena-toolbar { padding: 13px 1px 14px; gap: 12px; }
+  #compare-view .arena-filters { width: 100%; gap: 4px; }
+  #compare-view .arena-filters button { flex: 1 1 auto; min-width: 0; padding-inline: 6px; gap: 5px; background: transparent; font-size: 14px; }
+  #compare-view .arena-tools { grid-template-columns: minmax(0, 1fr) minmax(138px, 38%); gap: 8px; }
+  #compare-view .arena-search input { font-size: 16px; }
+  #compare-view .arena-sort-control #arena-sort { padding-inline-start: 10px; }
+  #compare-view .arena-sort-control > span { display: none; }
+  #compare-view .arena-empty { padding-inline: 3px; gap: 6px; }
+  #compare-view .arena-empty-art { width: min(92%, 344px); }
+  #compare-view .arena-empty h2 { font-size: clamp(23px, 6.6vw, 29px); }
+  #compare-view .arena-empty p { max-width: 37ch; font-size: 16px; }
+  #compare-view .arena-empty-last-line { display: block; }
+  #compare-view .arena-empty-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; width: min(100%, 252px); margin-top: 13px; }
+  #compare-view .arena-empty-actions :is(.btn-primary, .btn-ghost) { min-width: 0; min-height: 48px; font-size: 18px; }
+  #compare-view .arena-starters {
+    grid-template: "head" "tiles" "examples" / minmax(0, 1fr);
+    gap: 12px;
+    width: 100%;
+    margin-top: 21px;
+    padding: 12px 10px 6px;
+  }
+  #compare-view .arena-starters-head { gap: 8px; padding-inline: 3px; }
+  #compare-view .arena-starters h2 { font-size: 20px; }
+  #compare-view .arena-starter-grid { --arena-starter-gap: 8px; }
+  #compare-view .arena-starter { gap: 8px; min-height: 56px; padding: 5px 7px; }
+  #compare-view .arena-starter .arena-category-art { width: 44px; height: 44px; }
+  #compare-view .arena-starter-copy strong { font-size: 15px; }
+  #compare-view .arena-starters .arena-starter-copy small { display: none; }
+  #compare-view .arena-examples-link { justify-self: center; }
+  #compare-view > cq-footer {
+    position: relative;
+    isolation: isolate;
+    min-height: clamp(98px, 26vw, 145px);
+    margin-inline: calc(-1 * var(--cq-gutter));
+  }
+  #compare-view > cq-footer .cq-footer { padding: 20px 8px 32px; font-size: 12px; }
+  #compare-view > cq-footer::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: url("/assets/price-reference/market-footer-mobile.webp") center bottom / 100% auto no-repeat;
+    pointer-events: none;
+  }
+  [data-theme="tavern"] #compare-view > cq-footer .cq-footer { --cq-footer-ink: #624a2b; --cq-footer-brand: #4f371c; }
+  [data-theme="dungeon"] #compare-view > cq-footer::before { opacity: .4; }
   :where(#compare-view) .cmp-grid { gap: 14px; }
   :where(#compare-view) .cmp-card { padding: 15px; border-radius: 12px; }
   :where(#compare-view) .cmp-head { gap: 8px; margin-bottom: 15px; }
@@ -200,7 +472,6 @@
   :where(#compare-view) .offer-disclosure[aria-expanded="true"] .cq-icon { transform: rotate(180deg); }
   #compare-view .card-add-bottom { display: none; }
   #compare-view .cmp-card.expanded .card-add-bottom, #compare-view .cmp-card:has(.empty-offers) .card-add-bottom { display: flex; }
-  :where(#compare-view) .add-cmp { margin-top: 14px; min-height: 108px; font-size: 14px; }
   :where(#compare-view) #arena-dialog { padding: 18px; max-height: calc(100dvh - 24px); width: calc(100% - 20px); border-radius: 14px; }
   :where(#compare-view) .arena-dialog-head h2 { font-size: 18px; }
   :where(#compare-view) .draft-body, :where(#compare-view) .draft-extra { padding: 12px; }
@@ -211,5 +482,10 @@
   :where(#compare-view) .offer-actions > span:last-child { justify-content: end; }
   :where(#compare-view) .draft-tools { align-items: start; }
   :where(#compare-view) .required-hint { flex: 1; }
+}
+@media (max-width: 349px) {
+  #compare-view .arena-hero { padding-block-start: 56px; }
+  #compare-view .arena-starter .arena-category-art { width: 36px; height: 36px; }
+  #compare-view .arena-starter-copy strong { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { #compare-view *, .toast { scroll-behavior: auto; transition: none; animation: none; } }

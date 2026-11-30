@@ -285,26 +285,47 @@ button.dc-log-row { color: inherit; cursor: pointer; }
 
 /* Overview composition. Shared navigation remains owned by navigation.css. */
 .page { max-width: var(--cq-frame); margin: var(--cq-page-top) auto 0; padding: 0 var(--cq-gutter) 36px; }
-.debt-hero { position: relative; min-height: var(--cq-hero-height); padding: 28px; border-radius: var(--cq-hero-radius); background: linear-gradient(0deg,var(--bg-glow),transparent 54%),var(--cq-art-debt) center 46% / cover; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; }
-.debt-hero-heading { display: flex; gap: 14px; align-items: center; color: #18252a; padding: 10px 20px 10px 0; border-radius: 20px; background: radial-gradient(ellipse at 45% 50%,#f4f5e4bc,transparent 72%); }
-.banner-crest { font-size: 62px; line-height: 1; filter: drop-shadow(0 3px 3px #22382630); }
-.banner-title { margin: 0 0 5px; font: 600 32px/1.25 var(--font-display); letter-spacing: -.5px; }
-.banner-sub { margin: 0; max-width: 425px; font-size: 14px; font-weight: 500; }
-.debt-hero-note { display: flex; align-items: center; gap: 9px; align-self: center; margin: 28px 0 0; padding: 12px 18px; color: #513819; background: #fff0d3; border: 1px solid #b58a4c; border-radius: 9px 4px 12px 3px; box-shadow: 0 4px 12px #20130a30; font-size: 13px; transform: rotate(-1deg); }
-.debt-hero-note small { display: block; margin-top: 2px; font-size: 12px; }
-.hoard-bar { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); width: 100%; margin-top: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 4px 16px #68471c12; overflow: hidden; }
+.debt-hero {
+  --cq-banner-art: var(--cq-art-debt);
+  --cq-banner-position: center 46%;
+  --cq-banner-compact-position: 60% center;
+}
+.debt-hero-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--panel);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 3px 12px #57341020;
+}
+.debt-hero-note small { display: block; margin-top: 2px; font-size: 11px; }
+.debt-summary { padding-inline: 16px; }
+.hoard-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .hoard-stat { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; padding: 12px 8px; text-align: center; border-right: 1px solid var(--border); gap: 2px; }
 .hoard-stat:last-child { border: 0; }
+.hoard-bar > .hoard-stat {
+  min-height: 87px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: linear-gradient(var(--panel-in), var(--panel));
+  box-shadow: 0 3px 9px #6745190a;
+}
 .hs-icon { height: 23px; font-size: 20px; line-height: 23px; color: #9c6415; }
 .hs-icon:empty { display: none; }
 .hs-icon .cq-icon { width: 22px; height: 22px; }
 .hs-val { color: #915400; font: 700 25px/1.2 var(--font-stat); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .hs-lab { font-size: 12px; line-height: 1.3; color: var(--ink-soft); }
 .hoard-stat:last-child .hs-val { color: var(--hp); }
-.debt-workspace { padding: 16px 0 0; background: linear-gradient(var(--bg-glow),transparent 70%); }
+.debt-workspace { display: flow-root; }
 .debt-actions { display: flex; gap: 12px; margin:16px 0; }
 .debt-actions button { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; border-radius: 8px; font-size: 14px; }
-.debt-actions .add-dragon { padding: 9px 28px; background: linear-gradient(#298f69,#137255); border: 1px solid #086848; box-shadow: inset 0 2px 2px #ffffff55,0 2px 4px #65481b15; }
+.debt-hero .add-dragon { min-height: 44px; }
 .add-dragon > span { font: 25px/1 var(--font-body); }
 .debt-strategy-button { min-width: 225px; box-shadow: 0 2px 5px #70522115; }
 .debt-settings { margin-left: auto; }
@@ -399,21 +420,17 @@ button.dc-log-row { color: inherit; cursor: pointer; }
 .picker-title { margin: 0; }
 button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-[data-theme="dungeon"] .debt-hero { background-image: linear-gradient(0deg,var(--bg-glow),#0b132159 90%),var(--cq-art-debt); }
-[data-theme="dungeon"] .debt-hero-heading { color: #fff9ea; background: radial-gradient(ellipse at 40% 50%,#07121c9c,transparent 75%); }
 [data-theme="dungeon"] .hs-val, [data-theme="dungeon"] .finance-stats .hoard-stat:first-child .hs-val, [data-theme="dungeon"] .debt-view-all { color: #f2c86b; }
 [data-theme="dungeon"] .dc-apr, [data-theme="dungeon"] .dc-mobile-apr { background: #4d3540; color: #ffcf98; }
 [data-theme="dungeon"] .slain .dc-paid, [data-theme="dungeon"] .dc-paid-badge { color: #9be7b6; }
 [data-theme="dungeon"] .panel-title > .cq-icon, [data-theme="dungeon"] .debt-disclosure > summary > .cq-icon:first-child { color: #dcb369; }
 @media (min-width: 600px) { .debt-filter-tools::details-content { display: contents; content-visibility: visible; } }
+@media (max-width: 1099px) {
+  .debt-hero.cq-game-banner--with-summary .debt-hero-note { display: none; }
+  .debt-summary { padding-inline: 12px; }
+}
 @media (max-width: 1000px) {
   .page { padding: 0 var(--cq-gutter) 30px; }
-  .debt-hero { padding: 23px 16px; }
-  .debt-hero-heading { max-width: 75%; }
-  .debt-hero-note { display: none; }
-  .debt-workspace { padding: 14px 0 0; }
-  .banner-title { font-size: 28px; }
-  .banner-sub { max-width: 310px; font-size: 13px; }
   .hs-val { font-size: 22px; }
   .panel { padding: 12px; }
   .dc-body { gap: 10px; }
@@ -440,20 +457,14 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
 }
 @media (max-width: 599px) {
   .page { padding: 0 var(--cq-gutter) 12px; }
-  .debt-hero { padding: 20px 14px; gap: 15px; background-position:60% center; }
-  .debt-hero-heading { padding: 12px 0; max-width: none; gap: 12px; }
-  .banner-crest { font-size: 43px; }
-  .banner-title { font-size: 22px; letter-spacing: 0; margin-bottom: 2px; }
-  .banner-sub { font-size: 11px; font-weight: 400; }
-  .hoard-bar { grid-template-columns: 1fr 1fr; gap: 7px; background: transparent; box-shadow: none; border: 0; overflow: visible; }
+  .hoard-bar { grid-template-columns: 1fr 1fr; gap: 7px; }
+  .hoard-bar > .hoard-stat { min-height: 64px; }
   .hoard-stat { display: grid; grid-template-columns: 27px 1fr; padding: 10px 12px; gap: 0 4px; border: 1px solid var(--border) !important; border-radius: 9px; background: var(--panel); }
   .hs-icon { grid-row: 1 / 3; align-self: center; }
   .hs-val { font-size: 20px; line-height: 1.2; }
   .hs-lab { font-size: 10px; margin-top: 2px; }
-  .debt-workspace { padding: 12px 0 0; background: none; }
   .debt-actions { gap: 8px; margin-bottom: 12px; }
   .debt-actions button { font-size: 12px; min-height: 44px; gap: 4px; padding: 8px 10px; }
-  .debt-actions .add-dragon { flex: 1; padding: 8px; }
   .debt-settings span { display: none; }
   .debt-actions .debt-settings { padding: 8px; min-width: 42px; }
   .debt-strategy-button { max-width: 116px; }
@@ -524,8 +535,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
   --debt-first-shadow: #63400f22;
   --debt-first-ambient: #ab682867;
   --debt-first-paper: url('/assets/auth-guild/parchment.webp');
-  --debt-first-hero-fade: linear-gradient(0deg, var(--bg), color-mix(in srgb, var(--bg) 44%, transparent) 33%, transparent 60%);
-  --debt-first-hero-tone: linear-gradient(transparent, transparent);
 }
 [data-theme="dungeon"] [data-debt-empty] {
   --debt-first-title: #fbebd3;
@@ -540,23 +549,9 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
   --debt-first-shadow: #07050e60;
   --debt-first-ambient: #0a051b97;
   --debt-first-paper: none;
-  --debt-first-hero-tone: linear-gradient(#0b132159, #0b132114);
 }
 [data-debt-empty] #app { max-width: calc(var(--cq-frame) + 48px); padding-bottom: 12px; }
-[data-debt-empty] .debt-workspace { padding-top: 14px; background: none; }
-[data-debt-empty] .debt-hero {
-  min-height: 270px;
-  background-image: var(--debt-first-hero-fade), var(--debt-first-hero-tone), var(--cq-art-debt);
-  background-size: 100% calc(100% + 2px), auto, cover;
-  background-position: center, center, center 46%;
-  background-repeat: no-repeat;
-}
-.debt-banner-crest {
-  width: var(--debt-crest-size, 64px);
-  height: var(--debt-crest-size, 64px);
-  flex: none;
-  object-fit: contain;
-}
+[data-debt-empty] .debt-workspace { padding-top: 14px; }
 [data-debt-empty] .cq-footer { font-size: 14px; }
 
 .debt-first-run-head {
@@ -799,7 +794,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
 }
 @media (min-width: 1001px) and (max-width: 1199px) {
   [data-debt-empty] #app { margin-top: 22px; padding-inline: 28px; }
-  [data-debt-empty] .debt-hero { min-height: 240px; }
   [data-debt-empty] .debt-workspace { padding-top: 18px; }
   .debt-empty {
     --debt-book-height: 246px;
@@ -811,18 +805,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
   .debt-first-run-support { margin-top: 22px; }
 }
 @media (max-width: 1000px) {
-  [data-debt-empty] .debt-hero {
-    margin-inline: -8px;
-    align-items: flex-start;
-  }
-  [data-debt-empty] .debt-hero-note {
-    position: absolute;
-    right: 14px;
-    bottom: 22px;
-    display: flex;
-    margin: 0;
-    transform: none;
-  }
   .debt-empty { grid-template-columns: minmax(0, 1fr); }
   .debt-first-run-support { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
@@ -831,25 +813,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
     margin-top: clamp(16px, 2.65vw, 24px);
     padding-inline: clamp(18px, 2.45vw, 26px);
   }
-  [data-debt-empty] .debt-hero {
-    --debt-crest-size: clamp(61px, 10.8vw, 94px);
-    min-height: clamp(294px, 48vw, 410px);
-    padding: clamp(64px, 13vw, 125px) 25px 28px;
-    background-position: center, center, 52% 46%;
-  }
-  [data-debt-empty] .debt-hero-heading { gap: 13px; max-width: 88%; }
-  [data-debt-empty] .banner-title { font-size: clamp(30px, 5.45vw, 50px); }
-  [data-debt-empty] .banner-sub { max-width: none; font-size: clamp(14px, 2.45vw, 22px); }
-  [data-debt-empty] .debt-hero-note {
-    right: clamp(13px, 2.1vw, 22px);
-    bottom: clamp(35px, 7.5vw, 67px);
-    width: max-content;
-    min-width: min(42%, 294px);
-    max-width: 46%;
-    padding: clamp(12px, 2vw, 18px);
-    font-size: clamp(14px, 2.3vw, 20px);
-  }
-  [data-debt-empty] .debt-hero-note small { font-size: clamp(13px, 2.15vw, 19px); }
   [data-debt-empty] .debt-workspace { padding-top: clamp(17px, 2.9vw, 26px); }
   .debt-first-run-head { margin-bottom: clamp(15px, 2.7vw, 26px); }
   .debt-first-run-head h2 { font-size: clamp(25px, 4.6vw, 41px); }
@@ -909,28 +872,6 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
 }
 @media (max-width: 600px) {
   [data-debt-empty] #app { margin-top: 4px; }
-  [data-debt-empty] .debt-hero {
-    --debt-crest-size: clamp(38px, 11vw, 56px);
-    --debt-first-hero-fade: linear-gradient(0deg, color-mix(in srgb, var(--bg) 84%, transparent), color-mix(in srgb, var(--bg) 24%, transparent) 29%, transparent 60%);
-    min-height: clamp(178px, 48vw, 234px);
-    padding: 24px 10px 60px;
-    background-position: center, center, 65% 48%;
-  }
-  [data-debt-empty] .debt-hero-heading { padding: 2px 0; gap: 7px; align-items: flex-start; }
-  [data-debt-empty] .banner-title { font-size: clamp(20px, 6vw, 30px); }
-  [data-debt-empty] .banner-sub { max-width: min(48vw, 205px); font-size: 13px; line-height: 1.37; }
-  [data-debt-empty] .banner-sub span { display: block; }
-  [data-debt-empty] .debt-hero-note {
-    right: 8px;
-    bottom: 9px;
-    gap: 7px;
-    padding: 6px 9px;
-    border-radius: 9px;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.3;
-  }
-  [data-debt-empty] .debt-hero-note small { margin: 0; font-size: 12px; }
   [data-debt-empty] .debt-workspace { padding-top: 8px; }
   .debt-first-run-head { margin-bottom: 9px; }
   .debt-first-run-head h2 { font-size: 22px; }

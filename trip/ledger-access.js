@@ -128,8 +128,14 @@ function ledgerActivity(view, expanded) {
 }
 
 function renderLedgerAccess() {
-  if (TEST_MODE) return;
   const node = document.getElementById('ledger-access');
+  const manageOpen = node.querySelector('#board-management')?.hidden === false;
+  if (TEST_MODE) {
+    node.hidden = false;
+    node.innerHTML = `${boardStatusStrip('open', true, manageOpen)}
+      <div class="board-management" id="board-management" ${manageOpen ? '' : 'hidden'}>${boardManageShortcuts()}</div>`;
+    return;
+  }
   const boardPage = node.closest('main');
   const restricted = !ledgerCanView();
   const view = ledgerView || { role: 'signin' };
@@ -174,12 +180,10 @@ function renderLedgerAccess() {
       <span>${h(row.name)} · ${h(row.characterId)}</span><div class="ledger-actions">
       ${ledgerButton('decide-join', ledgerText('approve'), `data-target="${h(row.uid)}" data-accept="true"`)}
       ${ledgerButton('decide-join', ledgerText('decline'), `data-target="${h(row.uid)}"`)}</div></div>`).join('')}</section>` : '';
-  node.innerHTML = `<div class="ledger-row">
-    <div class="ledger-state" role="status"><strong>${ledgerText(view.status)}</strong>${view.tracking ? '' : `<span>${ledgerText('paused')}</span>`}</div>
-    ${ledgerButton('refresh', ledgerText('refresh'))}</div>
+  node.innerHTML = `${boardStatusStrip(view.status, view.tracking, manageOpen)}
     ${view.transfer && !owner ? ledgerButton('accept-transfer', ledgerText('takeOver'), `data-transfer="${h(view.transfer.id)}"`) : ''}
     ${requests}
-    <details class="ledger-details" data-ledger-panel="manage" ${expanded.has('manage') ? 'open' : ''}><summary>${ledgerText('manage')}</summary>
+    <div class="ledger-details board-management" id="board-management" ${manageOpen ? '' : 'hidden'}>
       <div class="ledger-actions">
         ${actions.map(([action, key]) => ledgerButton(action, ledgerText(key))).join('')}
         ${owner && !view.person && view.status === 'open' ? ledgerButton('pin-character', ledgerText('pin')) : ''}
@@ -193,11 +197,12 @@ function renderLedgerAccess() {
         <form class="ledger-form" data-ledger-form="request-admin-help"><label>${ledgerText('helpReason')}
           <input class="field-input" name="reason" required maxlength="400"></label><button type="submit" class="btn-ghost xs">${ledgerText('submitHelp')}</button></form></details>` : ''}
       ${view.helpStatus === 'pending' ? `<p role="status">${ledgerText('helpPending')}</p>` : ''}
-    </details>${ledgerActivity(view, expanded.has('history'))}`;
+      ${boardManageShortcuts()}
+    </div>${ledgerActivity(view, expanded.has('history'))}`;
 }
 
 async function ledgerAction(action, data = {}, followUp) {
-  if (TEST_MODE || ledgerBusy) return;
+  if (ledgerBusy || TEST_MODE && action !== 'refresh') return;
   ledgerBusy = true;
   const root = document.getElementById('ledger-access');
   root?.setAttribute('aria-busy', 'true');
@@ -228,9 +233,10 @@ async function ledgerAction(action, data = {}, followUp) {
 function bindLedgerAccess() {
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-ledger-command]');
-    if (!button || TEST_MODE || ledgerBusy) return;
+    if (!button || ledgerBusy) return;
     const action = button.dataset.ledgerCommand;
     if (action === 'refresh') { ledgerAction('refresh'); return; }
+    if (TEST_MODE) return;
     if (action === 'signin') { window.PointyProfileHub?.showLogin?.(); return; }
     if (action === 'edit-expense') { editLedgerExpense(button.dataset.id); return; }
     if (action === 'cancel-expense-edit') { ledgerExpenseEdit = null; _resetEntryDraft = true; renderEntry(); return; }

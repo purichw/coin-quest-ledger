@@ -110,7 +110,7 @@ test('Animated full portraits remain centered and empty boards remain actionable
     return Math.abs((image.left + image.right) / 2 - (frame.left + frame.right) / 2);
   }));
   expect(centers.every(offset => offset < 12)).toBeTruthy();
-  await expect(page.locator('#quest-log')).toContainText('ยังไม่มีการผจญภัย');
+  await expect(page.locator('#quest-log')).toContainText('ยังไม่มีรายการค่าใช้จ่าย');
   await page.locator('#exp-desc').fill('TEST invalid split'); await page.locator('#exp-amount').fill('100');
   await page.locator('[data-split-mode="percent"]').click();
   await page.locator('.weight-value').first().fill('101'); await page.locator('[data-entry-action="add-expense"]').click();
