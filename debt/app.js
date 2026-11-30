@@ -1,6 +1,6 @@
 const PARAMS = new URLSearchParams(window.location.search);
 const TEST_MODE = PARAMS.get('test') === '1';
-const STORE_KEY = TEST_MODE ? 'pointy_test_debt_v1' : 'pointy_debt_v5';
+const DEBT_FIXTURE_KEY = 'pointy_test_debt_v1';
 const CHARACTER_REGISTRY_KEY = 'pointy_character_registry_v1';
 const AUTH_KEY = 'pointy_auth_v1';
 const ACCENTS = ['#2f8f5b', '#c79a2e', '#d4503f', '#6d5ae0', '#2a7fb8'];
@@ -112,11 +112,11 @@ function accountHero() {
   };
 }
 
-function syncSlayerWithAccount() {
+function syncSlayerWithAccount(state = S) {
   const hero = accountHero();
   if (!hero) return false;
-  S.slayer = {
-    ...(S.slayer || {}),
+  state.slayer = {
+    ...(state.slayer || {}),
     name: hero.name,
     characterId: hero.id,
     class: hero.class,
@@ -429,40 +429,33 @@ function profileUrl(id = S.slayer.characterId) {
   return TEST_MODE ? `${url}&test=1` : url;
 }
 
+function emptyDebtState() { return { dragons: [], stats: { interest: 0 } }; }
 function loadDebtState() {
-  const fallback = window.PointyScope?.accountKey?.()
-    ? { dragons: [], settings: {}, profile: {}, history: [], stats: {} }
-    : PointyLogic.SEED_DEBT;
-  try {
-    if (window.PointyScope) return window.PointyScope.getJSON(STORE_KEY, fallback);
-    const raw = localStorage.getItem(STORE_KEY);
-    return raw ? JSON.parse(raw) : PointyLogic.SEED_DEBT;
-  } catch (_) {
-    return fallback;
-  }
+  return TEST_MODE ? PointyScope.getJSON(DEBT_FIXTURE_KEY, emptyDebtState()) : emptyDebtState();
 }
-function saveDebtState() {
-  syncSlayerWithAccount();
-  S.strategy = SETTINGS.strategy || 'avalanche';
-  try {
-    if (window.PointyScope) window.PointyScope.setJSON(STORE_KEY, S);
-    else localStorage.setItem(STORE_KEY, JSON.stringify(S));
-    // The shared storage wrapper can swallow quota failures; verify persistence
-    // before publishing rewards or reporting success.
-    const saved = localStorage.getItem(window.PointyScope?.key?.(STORE_KEY) || STORE_KEY);
-    if (saved !== JSON.stringify(S)) throw new Error('Debt state was not persisted');
-  } catch (_) {
-    S = PointyLogic.normalizeDebtState(loadDebtState());
-    renderAll(false);
+async function saveDebtState(next) {
+  syncSlayerWithAccount(next);
+  next.strategy = next.strategy || SETTINGS.strategy || 'avalanche';
+  const success = TEST_MODE
+    ? saveDebtFixture(next)
+    : await PointyModuleCloud.save(next);
+  if (!success) {
     toast(debtCopy('ยังบันทึกไม่ได้ กรุณาลองอีกครั้ง ระบบแสดงข้อมูลที่บันทึกล่าสุด', 'Could not save. Please try again. Your last saved data is shown.'));
     return false;
   }
-  persistSlayerRecord();
+  S = next;
+  if (TEST_MODE) persistSlayerRecord();
   window.dispatchEvent(new CustomEvent('coin-quest-state-changed'));
   return true;
 }
+function saveDebtFixture(value) {
+  PointyScope.setJSON(DEBT_FIXTURE_KEY, value);
+  return JSON.stringify(PointyScope.getJSON(DEBT_FIXTURE_KEY, null)) === JSON.stringify(value);
+}
 function loadSettings() {
   try {
+    const saved = JSON.parse(localStorage.getItem('pointy_debt_settings_v1') || '{}') || {};
+    if (!TEST_MODE) delete saved.strategy;
     return {
       theme: currentGlobalTheme('tavern'),
       accent: '#2f8f5b',
@@ -470,14 +463,15 @@ function loadSettings() {
       animations: true,
       battlefx: 'full',
       strategy: 'avalanche',
-      ...(JSON.parse(localStorage.getItem('pointy_debt_settings_v1') || '{}') || {})
+      ...saved
     };
   } catch (_) {
     return { theme: currentGlobalTheme('tavern'), accent: '#2f8f5b', sound: true, animations: true, battlefx: 'full', strategy: 'avalanche' };
   }
 }
 function saveSettings() {
-  try { localStorage.setItem('pointy_debt_settings_v1', JSON.stringify(SETTINGS)); } catch (_) {}
+  const { strategy, ...preferences } = SETTINGS;
+  try { localStorage.setItem('pointy_debt_settings_v1', JSON.stringify(TEST_MODE ? SETTINGS : preferences)); } catch (_) {}
 }
 function readLocalRegistry() {
   if (window.PointyScope?.getJSON) return window.PointyScope.getJSON(CHARACTER_REGISTRY_KEY, {});
@@ -525,7 +519,8 @@ function characterTripXp(record = {}) {
     : Math.max(0, (Number(record.xp) || 0) - (Number(record.debtXp) || 0));
 }
 function slayerTotalXp() {
-  return characterTripXp(readLocalRegistry()[S.slayer.characterId]) + PointyLogic.slayerXpFrom(S.dragons);
+  const record = TEST_MODE ? readLocalRegistry()[S.slayer.characterId] : readDebtAccount()?.character;
+  return characterTripXp(record || {}) + PointyLogic.slayerXpFrom(S.dragons);
 }
 
 function ac() {
@@ -587,7 +582,7 @@ function setLang(l) {
   LANG = l;
   localStorage.setItem('lang', l);
   translatePage();
-  renderAll(false);
+  renderAll();
 }
 window.setLang = setLang;
 
@@ -978,7 +973,7 @@ function renderDebtDashboard(addPanel) {
     ${debtDisclosure('manage', `${debtIcon('settings')} ${debtCopy('จัดการถ้ำมังกร', 'Manage your lair')}`, `<div class="lair-actions">${live.length ? `<button class="end-month" title="${h(tt('dd_end_month_sub'))}" onclick="endMonth()">🔥 ${tt('dd_end_month')}</button>` : ''}<button class="btn-ghost sm dc-remove" onclick="clearLair()">${tt('dd_clear_lair')}</button></div><p class="settings-sub">${tt('dd_end_month_sub')}</p>`)}`;
 }
 
-function renderAll(shouldSave = true) {
+function renderAll() {
   const filterToolsOpen = document.querySelector('.debt-filter-tools')?.open;
   // Retain input through language/theme changes, cloud refreshes and battle effects.
   if (ADD_OPEN && document.getElementById('new-name')) ADD_FORM_DRAFT = formPayload('new');
@@ -1021,7 +1016,6 @@ function renderAll(shouldSave = true) {
   }
   renderOverlay();
   attachDragonDropHandlers();
-  if (shouldSave && saveDebtState()) toast(tt('dd_saved'));
 }
 
 function renderForecastOnly() {
@@ -1042,12 +1036,12 @@ function attachDragonDropHandlers() {
   });
 }
 
-function openStrike(id) { DRAGON_DETAILS.add(id); STRIKE_DRAFT = {}; STRIKE_OPEN = id; EDIT_OPEN = ''; SFX.click(); renderAll(false); document.getElementById(`strike-amt-${id}`)?.focus(); }
-function closeStrike() { STRIKE_OPEN = ''; STRIKE_DRAFT = {}; renderAll(false); }
+function openStrike(id) { DRAGON_DETAILS.add(id); STRIKE_DRAFT = {}; STRIKE_OPEN = id; EDIT_OPEN = ''; SFX.click(); renderAll(); document.getElementById(`strike-amt-${id}`)?.focus(); }
+function closeStrike() { STRIKE_OPEN = ''; STRIKE_DRAFT = {}; renderAll(); }
 function pickMove(id, move) {
   document.querySelectorAll(`[data-dragon-id="${CSS.escape(id)}"] .dc-move`).forEach(btn => btn.classList.toggle('on', btn.dataset.move === move));
 }
-function strikeDragon(id) {
+async function strikeDragon(id) {
   const d = S.dragons.find(item => item.id === id);
   if (!d) return;
   let amount, date;
@@ -1075,9 +1069,10 @@ function strikeDragon(id) {
     move
   };
   const nextDebt = { ...result.debt, log: [...(d.log || []), row] };
-  S.dragons = S.dragons.map(item => item.id === id ? nextDebt : item);
-  if (result.interest > 0) S.stats = { ...(S.stats || {}), interest: Number(S.stats?.interest || 0) + result.interest };
-  if (!d.slain && nextDebt.slain) { flashToken = Date.now(); setTimeout(() => { flashToken = 0; renderAll(false); }, 620); }
+  const dragons = S.dragons.map(item => item.id === id ? nextDebt : item);
+  const stats = { ...S.stats, interest: Number(S.stats?.interest || 0) + result.interest };
+  if (!await saveDebtState({ ...S, dragons, stats })) return;
+  if (!d.slain && nextDebt.slain) { flashToken = Date.now(); setTimeout(() => { flashToken = 0; renderAll(); }, 620); }
   FX[id] = { id: uid(), dmg: result.applied, move };
   STRIKE_OPEN = '';
   if (move === 'fireball') SFX.fire();
@@ -1085,30 +1080,31 @@ function strikeDragon(id) {
   else SFX.clang();
   setTimeout(() => SFX.reclaim(), 120);
   if (!d.slain && nextDebt.slain) setTimeout(() => SFX.win(), 240);
-  setTimeout(() => { delete FX[id]; renderAll(false); }, 1000);
+  setTimeout(() => { delete FX[id]; renderAll(); }, 1000);
   renderAll();
+  toast(tt('dd_saved'));
 }
-function endMonth() {
+async function endMonth() {
   const ids = aliveDragons().map(d => d.id);
   if (!ids.length) return;
+  const targetIso = todayISO();
+  const lastAccrued = dateMsFromISO(targetIso);
+  const { next, added } = accrueDragonsToDate(S.dragons, lastAccrued);
+  const stats = { ...S.stats, interest: Number(S.stats?.interest || 0) + added };
+  if (!await saveDebtState({ ...S, dragons: next, stats, lastAccrued })) return;
   BREATHING = ids;
   SFX.roar();
-  const targetIso = todayISO();
-  const { next, added, days } = accrueDragonsToDate(S.dragons, dateMsFromISO(targetIso));
-  S.dragons = next;
-  S.stats = { ...(S.stats || {}), interest: Number(S.stats?.interest || 0) + added };
-  S.lastAccrued = dateMsFromISO(targetIso);
   toast(`${tt('dd_month_passed')} · ${money(added)}`);
-  setTimeout(() => { BREATHING = []; renderAll(false); }, 1150);
+  setTimeout(() => { BREATHING = []; renderAll(); }, 1150);
   renderAll();
 }
-function openEdit(id) { DRAGON_DETAILS.add(id); EDIT_OPEN = id; STRIKE_OPEN = ''; renderAll(false); document.getElementById(`edit-${id}-name`)?.focus(); }
-function cancelEdit() { EDIT_OPEN = ''; EDIT_FORM_DRAFT = {}; renderAll(false); }
-function openAddDragon() { ADD_OPEN = true; ADD_FORM_DRAFT = {}; renderAll(false); document.getElementById('new-name')?.focus(); }
+function openEdit(id) { DRAGON_DETAILS.add(id); EDIT_OPEN = id; STRIKE_OPEN = ''; renderAll(); document.getElementById(`edit-${id}-name`)?.focus(); }
+function cancelEdit() { EDIT_OPEN = ''; EDIT_FORM_DRAFT = {}; renderAll(); }
+function openAddDragon() { ADD_OPEN = true; ADD_FORM_DRAFT = {}; renderAll(); document.getElementById('new-name')?.focus(); }
 function closeAddDragon() {
   ADD_OPEN = false;
   ADD_FORM_DRAFT = {};
-  renderAll(false);
+  renderAll();
   document.querySelector('.add-dragon')?.focus();
 }
 function formPayload(prefix, validate = false) {
@@ -1142,49 +1138,53 @@ function formPayload(prefix, validate = false) {
     dueDay: document.getElementById(`${prefix}-dueDay`)?.value || ''
   };
 }
-function addDragon() {
+async function addDragon() {
   let form;
   try { form = formPayload('new', true); } catch (error) { toast(error.message); return; }
   const firstDragon = S.dragons.length === 0;
   const now = PointyLogic.dateOnlyMs(new Date());
-  S.dragons.push({ id: uid(), name: { th: form.name, en: form.name }, ...form, unpaidInterest: 0, log: [], createdAt: now, interestAccruedAt: now, slain: false, slainAt: null });
-  if (!saveDebtState()) {
+  const dragon = { id: uid(), name: { th: form.name, en: form.name }, ...form, unpaidInterest: 0, log: [], createdAt: now, interestAccruedAt: now, slain: false, slainAt: null };
+  if (!await saveDebtState({ ...S, dragons: [...S.dragons, dragon] })) {
     document.querySelector('.debt-add-panel .btn-primary')?.focus();
     return;
   }
   ADD_OPEN = false;
   ADD_FORM_DRAFT = {};
   SFX.click();
-  renderAll(false);
+  renderAll();
   toast(tt('dd_saved'));
   if (firstDragon) document.getElementById('debt-lair-title')?.focus();
 }
-function saveDragon(id) {
+async function saveDragon(id) {
   let form;
   try { form = formPayload(`edit-${id}`, true); } catch (error) { toast(error.message); return; }
   const now = PointyLogic.dateOnlyMs(new Date());
-  S.dragons = S.dragons.map(d => d.id === id ? { ...d, name: { th: form.name, en: form.name }, ...form, interestAccruedAt: ['balance', 'original', 'apr', 'interestMode'].some(key => d[key] !== form[key]) ? now : d.interestAccruedAt, slain: form.balance <= .005, slainAt: form.balance <= .005 ? d.slainAt || Date.now() : null } : d);
+  const dragons = S.dragons.map(d => d.id === id ? { ...d, name: { th: form.name, en: form.name }, ...form, interestAccruedAt: ['balance', 'original', 'apr', 'interestMode'].some(key => d[key] !== form[key]) ? now : d.interestAccruedAt, slain: form.balance <= .005, slainAt: form.balance <= .005 ? d.slainAt || Date.now() : null } : d);
+  if (!await saveDebtState({ ...S, dragons })) return;
   EDIT_OPEN = '';
   EDIT_FORM_DRAFT = {};
   SFX.click();
   renderAll();
+  toast(tt('dd_saved'));
 }
-function deleteDragon(id) {
+async function deleteDragon(id) {
   if (!confirm(tt('dd_delete_confirm'))) return;
-  S.dragons = S.dragons.filter(d => d.id !== id);
+  if (!await saveDebtState({ ...S, dragons: S.dragons.filter(d => d.id !== id) })) return;
   renderAll();
+  toast(tt('dd_saved'));
   if (!S.dragons.length) document.querySelector('.add-dragon')?.focus();
 }
-function clearLair() {
+async function clearLair() {
   if (!S.dragons.length || !confirm(tt('dd_clear_lair_confirm'))) return;
   const slayer = { ...(S.slayer || {}) };
-  S = PointyLogic.normalizeDebtState({
+  const next = PointyLogic.normalizeDebtState({
     slayer,
     dragons: [],
     art: {},
     lastAccrued: Date.now(),
     stats: { interest: 0 }
   });
+  if (!await saveDebtState(next)) return;
   STRIKE_OPEN = '';
   EDIT_OPEN = '';
   EDIT_LOG = {};
@@ -1196,6 +1196,7 @@ function clearLair() {
   POWER_EXTRA = 0;
   SFX.roar();
   renderAll();
+  toast(tt('dd_saved'));
   if (!S.dragons.length) document.querySelector('.add-dragon')?.focus();
 }
 function setDragonFormType(prefix, type) {
@@ -1243,7 +1244,11 @@ function setDragonArt(type, file) {
   if (!file) return;
   if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 2 * 1024 * 1024) { toast('ใช้ภาพ PNG, JPEG, WebP หรือ GIF ไม่เกิน 2 MB'); return; }
   const reader = new FileReader();
-  reader.onload = () => { S.art = { ...(S.art || {}), [type]: reader.result }; renderAll(); };
+  reader.onload = async () => {
+    if (!await saveDebtState({ ...S, art: { ...S.art, [type]: reader.result } })) return;
+    renderAll();
+    toast(tt('dd_saved'));
+  };
   reader.readAsDataURL(file);
 }
 function requestStrike(id, amount) {
@@ -1252,7 +1257,7 @@ function requestStrike(id, amount) {
   STRIKE_OPEN = id;
   EDIT_OPEN = '';
   SFX.click();
-  renderAll(false);
+  renderAll();
   setTimeout(() => {
     const card = document.querySelector(`[data-dragon-id="${CSS.escape(id)}"]`);
     if (card) {
@@ -1285,59 +1290,62 @@ function openLogEdit(id, logId) {
     }
   } : {};
   EDIT_LOG = { [id]: logId };
-  renderAll(false);
+  renderAll();
 }
 function closeLogEdit(id) {
   if (EDIT_LOG[id]) EDIT_LOG = {};
   EDIT_LOG_DRAFTS = {};
-  renderAll(false);
+  renderAll();
 }
-function saveLogEdit(id, logId) {
+async function saveLogEdit(id, logId) {
   const draft = EDIT_LOG_DRAFTS[logDraftKey(id, logId)] || {};
   const amountRaw = draft.amount ?? document.getElementById(`log-amt-${id}-${logId}`)?.value;
   const date = draft.date ?? document.getElementById(`log-date-${id}-${logId}`)?.value ?? todayISO();
+  let dragons;
   try {
     const amount = PointyLogic.validateNumber(amountRaw, { label: 'ยอดชำระ', min: .01 });
     PointyLogic.validateDate(date);
-    S.dragons = S.dragons.map(d => d.id === id ? PointyLogic.reviseDebtLog(d, { id: logId, amount, date }) : d);
+    dragons = S.dragons.map(d => d.id === id ? PointyLogic.reviseDebtLog(d, { id: logId, amount, date }) : d);
   }
   catch (error) { toast(error.message); return; }
+  if (!await saveDebtState({ ...S, dragons })) return;
   EDIT_LOG = {};
   EDIT_LOG_DRAFTS = {};
   renderAll();
+  toast(tt('dd_saved'));
 }
-function deleteStrikeLog(id, logId) {
-  try { S.dragons = S.dragons.map(d => d.id === id ? PointyLogic.reviseDebtLog(d, { id: logId, remove: true }) : d); }
+async function deleteStrikeLog(id, logId) {
+  let dragons;
+  try { dragons = S.dragons.map(d => d.id === id ? PointyLogic.reviseDebtLog(d, { id: logId, remove: true }) : d); }
   catch (error) { toast(error.message); return; }
+  if (!await saveDebtState({ ...S, dragons })) return;
   EDIT_LOG = {};
   EDIT_LOG_DRAFTS = {};
   renderAll();
+  toast(tt('dd_saved'));
 }
-function updateSlayerField(field, value) {
-  if (accountHero()) {
-    syncSlayerWithAccount();
-    saveDebtState();
-    if (field !== 'name') renderAll(false);
+async function updateSlayerField(field, value) {
+  if (syncSlayerWithAccount()) {
+    if (field !== 'name') renderAll();
     return;
   }
-  if (field === 'class') S.slayer.class = PointyLogic.normalizeClass(value);
-  else if (field === 'gender') S.slayer.gender = value === 'female' ? 'female' : 'male';
-  else if (field === 'skin') S.slayer.skin = value;
-  else S.slayer[field] = value;
-  saveDebtState();
-  if (field !== 'name') renderAll(false);
+  const slayer = { ...S.slayer, [field]: value };
+  if (field === 'class') slayer.class = PointyLogic.normalizeClass(value);
+  if (field === 'gender') slayer.gender = value === 'female' ? 'female' : 'male';
+  if (!await saveDebtState({ ...S, slayer })) return;
+  if (field !== 'name') renderAll();
 }
-function ensureDebtCharacter() {
+async function ensureDebtCharacter() {
   if (syncSlayerWithAccount()) {
     SFX.click();
     renderAll();
     return;
   }
-  S.slayer.characterId = generateCharacterId();
+  if (!await saveDebtState({ ...S, slayer: { ...S.slayer, characterId: generateCharacterId() } })) return;
   SFX.click();
   renderAll();
 }
-function linkDebtCharacter() {
+async function linkDebtCharacter() {
   if (syncSlayerWithAccount()) {
     renderAll();
     return;
@@ -1346,28 +1354,30 @@ function linkDebtCharacter() {
   if (id.length !== 4) return;
   const registry = readLocalRegistry();
   const rec = registry[id] || {};
-  S.slayer.characterId = id;
-  if (rec.name) S.slayer.name = rec.name;
-  if (rec.class) S.slayer.class = PointyLogic.normalizeClass(rec.class);
-  if (rec.gender) S.slayer.gender = rec.gender;
-  if (rec.skin) S.slayer.skin = rec.skin;
+  const slayer = { ...S.slayer, characterId: id };
+  if (rec.name) slayer.name = rec.name;
+  if (rec.class) slayer.class = PointyLogic.normalizeClass(rec.class);
+  if (rec.gender) slayer.gender = rec.gender;
+  if (rec.skin) slayer.skin = rec.skin;
+  if (!await saveDebtState({ ...S, slayer })) return;
   renderAll();
 }
-function setStrategy(strategy) {
-  SETTINGS.strategy = strategy === 'snowball' ? 'snowball' : 'avalanche';
-  saveSettings();
-  saveDebtState();
+async function setStrategy(strategy) {
+  const nextStrategy = strategy === 'snowball' ? 'snowball' : 'avalanche';
+  if (!await saveDebtState({ ...S, strategy: nextStrategy })) return;
+  SETTINGS.strategy = nextStrategy;
+  if (TEST_MODE) saveSettings();
   SFX.click();
-  renderAll(false);
+  renderAll();
 }
 function toggleSetting(key) {
   SETTINGS[key] = !SETTINGS[key];
   saveSettings();
-  renderAll(false);
+  renderAll();
 }
-function setTheme(theme) { SETTINGS.theme = applyGlobalTheme(theme); saveSettings(); renderAll(false); }
-function setAccent(color) { if (ACCENTS.includes(color)) SETTINGS.accent = color; saveSettings(); renderAll(false); }
-function setBattleFx(mode) { SETTINGS.battlefx = mode === 'minimal' ? 'minimal' : 'full'; saveSettings(); renderAll(false); }
+function setTheme(theme) { SETTINGS.theme = applyGlobalTheme(theme); saveSettings(); renderAll(); }
+function setAccent(color) { if (ACCENTS.includes(color)) SETTINGS.accent = color; saveSettings(); renderAll(); }
+function setBattleFx(mode) { SETTINGS.battlefx = mode === 'minimal' ? 'minimal' : 'full'; saveSettings(); renderAll(); }
 function openSettings() { OVERLAY = 'settings'; SFX.click(); renderOverlay(); }
 function closeOverlay() { OVERLAY = ''; renderOverlay(); document.querySelector('.debt-settings')?.focus(); }
 function renderOverlay() {
@@ -1406,7 +1416,7 @@ function reconcileAccrualOnOpen() {
   ACCRUAL_NOTE = { n: days, days: true, added: Math.round(added) };
   BREATHING = next.filter(d => !d.slain && Number(d.balance) > .005 && Number(d.apr) > 0).map(d => d.id);
   SFX.roar();
-  setTimeout(() => { BREATHING = []; ACCRUAL_NOTE = null; renderAll(false); }, 5000);
+  setTimeout(() => { BREATHING = []; ACCRUAL_NOTE = null; renderAll(); }, 5000);
 }
 
 Object.assign(window, {
@@ -1452,6 +1462,22 @@ Object.assign(window, {
 
 applySettings();
 reconcileAccrualOnOpen();
-renderAll(false);
-window.PointyModuleCloud?.register({ key: STORE_KEY, field: 'debt', empty: () => ({ dragons: [], stats: { interest: 0 } }), apply: value => { S = PointyLogic.normalizeDebtState({ ...value, dragons: value.dragons || [] }); SETTINGS.strategy = value.strategy || SETTINGS.strategy; syncSlayerWithAccount(); renderAll(false); } });
-document.getElementById('app').addEventListener('click', event => { const button = event.target.closest('[data-restore-dragon]'); if (!button) return; S.dragons = S.dragons.map(d => d.id === button.dataset.restoreDragon ? { ...d, archived: false } : d); renderAll(); });
+renderAll();
+window.PointyModuleCloud?.register({
+  field: 'debt',
+  empty: emptyDebtState,
+  apply(value) {
+    S = PointyLogic.normalizeDebtState(value);
+    SETTINGS.strategy = value.strategy === 'snowball' ? 'snowball' : 'avalanche';
+    reconcileAccrualOnOpen();
+    renderAll();
+  }
+});
+document.getElementById('app').addEventListener('click', async event => {
+  const button = event.target.closest('[data-restore-dragon]');
+  if (!button) return;
+  const dragons = S.dragons.map(d => d.id === button.dataset.restoreDragon ? { ...d, archived: false } : d);
+  if (!await saveDebtState({ ...S, dragons })) return;
+  renderAll();
+  toast(tt('dd_saved'));
+});

@@ -4,6 +4,9 @@ Implemented the supplied loading mockup for the website at desktop 1440px,
 tablet 768px and mobile 390px. Scope is the shared entry splash; native and
 Admin are unchanged. No commit, push or deployment was performed.
 
+This is the October design record. For current navigation and timing, see
+[the web loading contract](../../PLAYER_DESIGN_SYSTEM.md).
+
 ## Design and owners
 
 - Reference: `reference.png`, copied from the user attachment. Only the app

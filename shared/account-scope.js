@@ -2,6 +2,22 @@
   const AUTH_KEY = 'pointy_auth_v1';
   const TEST_MODE = new URLSearchParams(location.search || '').get('test') === '1';
   const FIREBASE_AUTH_TRUST_KEY = 'pointy_firebase_auth_trusted_v1';
+  const obsoleteModuleKey = /^(?:pointy_debt_v[1-5]|pointy_compare_v[12]|pointy_treasury_v1|pointy_module_sync_v1|pointy_module_backup_(?:latest_)?(?:debt|treasury|comparisons)(?:_\d+)?)$/;
+
+  if (!TEST_MODE) {
+    try {
+      for (let index = localStorage.length - 1; index >= 0; index--) {
+        const storedKey = localStorage.key(index);
+        if (obsoleteModuleKey.test(storedKey?.split('::')[0])) localStorage.removeItem(storedKey);
+      }
+      const settingsKey = 'pointy_debt_settings_v1';
+      const settings = JSON.parse(localStorage.getItem(settingsKey) || '{}');
+      if (settings && Object.hasOwn(settings, 'strategy')) {
+        delete settings.strategy;
+        localStorage.setItem(settingsKey, JSON.stringify(settings));
+      }
+    } catch (_) {}
+  }
 
   function readAuth() {
     try {
@@ -43,10 +59,6 @@
     try {
       const raw = localStorage.getItem(scopedKey);
       if (raw) return JSON.parse(raw);
-      if (opts.legacyFallback && scopedKey !== base) {
-        const legacy = localStorage.getItem(base);
-        if (legacy) return JSON.parse(legacy);
-      }
     } catch (_) {}
     return fallback;
   }
@@ -54,7 +66,6 @@
   function setJSON(base, value, opts = {}) {
     try {
       localStorage.setItem(key(base, opts.account), JSON.stringify(value));
-      window.dispatchEvent(new CustomEvent('pointy-scoped-data-changed', { detail: { base, value, accountKey: accountKey(opts.account) } }));
     } catch (_) {}
   }
 

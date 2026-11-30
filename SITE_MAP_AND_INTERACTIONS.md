@@ -1,6 +1,6 @@
 # Site, Journey, And Interaction Map
 
-Last updated: 2026-07-14
+Last updated: 2026-12-01
 
 ## Purpose
 
@@ -120,8 +120,11 @@ Important route behavior:
 
 ```mermaid
 flowchart TD
-  Visit["Open /"] --> FirstLoad["Eye holds until route content, CSS and required media are ready"]
-  FirstLoad --> ProfileGate["Profile Hub initializes"]
+  Visit["Open a web route"] --> Mode{"New tab, reload, or move between games?"}
+  Mode -->|Yes| FirstLoad["Show eye scene for at least three seconds"]
+  Mode -->|No| Skeleton["Show destination skeleton"]
+  FirstLoad --> ProfileGate["Wait for route data, styles, fonts and required artwork"]
+  Skeleton --> ProfileGate
   ProfileGate --> AuthState{"Trusted Firebase auth or test mode?"}
   AuthState -->|No| Login["Show Sign In / Sign Up gate"]
   AuthState -->|Yes| Hub["Render Home Hub and profile controls"]
@@ -133,7 +136,8 @@ flowchart TD
 Interactions:
 
 - Home cards navigate to `/trip/`, `/debt/`, and `/treasury/`.
-- Price Arena stays on `/` and uses `shared/pointy-logic.js`.
+- Price Arena uses `/?view=compare`. The shared gate handles its navigation
+  from Home and route history.
 - Topbar profile controls are injected by `shared/profile-hub.js`.
 - Phone navigation is injected by `shared/mobile-shell.js`.
 
@@ -345,44 +349,42 @@ link to the signed-in character profile when a character is present.
 
 ```mermaid
 flowchart TD
-  OpenDebt["Open /debt/"] --> Load["Load account-scoped debt state"]
+  OpenDebt["Open /debt/"] --> Load["Read the account's debts from the server"]
   Load --> Slayer["Use signed-in account hero"]
   Slayer --> Lair["Render dragon cards"]
   Lair --> Add["Add or edit dragon"]
   Lair --> Strike["Strike/payment"]
   Strike --> Accrue["Accrue interest to payment date"]
   Accrue --> Apply["Apply payment, XP, logs, slain status"]
-  Apply --> Save["Save account-scoped local state"]
+  Apply --> Save["Commit to the account and show the confirmed result"]
   Save --> Reminder["Profile reminders see due/overdue dragons"]
 ```
 
-Web Debt Dragon keeps an account-scoped local cache and connects through
-`shared/module-cloud.js` to the same `playerModules/{uid}` as native. Conflicting
-unsynced local data is retained for an explicit choice. Verify the exact deployed
-revision through the release runbook before asserting production availability.
+Web Debt Dragon uses `shared/module-cloud.js` to read and write
+`playerModules/{uid}`. A read failure shows retry. A concurrent edit loads the
+latest account data so the player can review it before resubmitting.
 
 ### Treasury Journey
 
 ```mermaid
 flowchart TD
-  OpenTreasury["Open /treasury/"] --> Load["Load account-scoped treasury state"]
+  OpenTreasury["Open /treasury/"] --> Load["Read the account's treasury from the server"]
   Load --> Income["Set income"]
   Income --> Wards["Categories / wards"]
   Wards --> Expense["Log expense"]
   Wards --> Bills["Create recurring bill"]
   Bills --> Reminders["Due/overdue reminders"]
-  Expense --> Save["Save account-scoped local state"]
+  Expense --> Save["Commit to the account and show the confirmed result"]
   Wards --> CloseMonth["Close month / reset cycle"]
 ```
 
-Web Treasury uses the same local-cache/cloud-bridge policy as Debt Dragon;
-native writes the shared owner document directly with conflict detection.
+Web Treasury uses the same server reads and acknowledged saves as Debt Dragon.
 
 ### Price Arena Journey
 
-Price Arena lives on `/` and uses `shared/pointy-logic.js` to normalize offers,
-unit aliases, promotions, and rankings. It is a player utility, not a Board, and
-does not create `trips` or Admin Portal records.
+Price Arena lives at `/?view=compare` and uses `shared/pointy-logic.js` to
+normalize offers, unit aliases, promotions, and rankings. Each player starts
+with an empty comparison list and saves their items under `playerModules/{uid}`.
 
 ### Native Player App Journey
 
@@ -567,9 +569,9 @@ Permanent delete is the only current backend-only user management path.
 | `users/{uid}/boardInvites/{id}` | Trip, Profile Hub | target reminders | Character ID invite create, accept/decline status | 24-hour pending lifecycle; reminders reload pending invites from server in production |
 | `adminRevisions/{id}` | Admin Portal | revisions tab | Admin publish | Super Admin only in rules |
 | `adminDeleteRequests/{id}` | backend/API audit | backend tests/ops | backend delete status | not full product audit log |
-| `playerModules/{uid}` | Native app + web bridge | Debt/Treasury/Compare and profile/reminders | owner-scoped shared module state | local round trips verified; release status tracked separately |
+| `playerModules/{uid}` | Native app and web bridge | Debt/Treasury/Compare and profile/reminders | owner-scoped server transactions | web game state comes from the active account and loads into memory |
 | `localStorage.pointy_auth_v1` | Profile Hub | player pages | auth mirror | authoritative only in `?test=1`; production Firebase sessions must fresh-sync `users/{uid}` before trusting mirrored account state |
-| account-scoped localStorage | web Debt/Treasury/Compare/Profile | player web modules/reminders | local module progress | scoped by active account; real production board data must not be replaced by trip snapshot cache |
+| account-scoped localStorage | Profile and Party Ledger cache helpers | player profile and supported test/guest flows | profile data and trip pointers/cache | production game data loads from the account or Party Ledger API |
 | `sessionStorage.pointy_test_trip_*` | tests / `?test=1` | Trip/Admin test mode | Playwright fixtures/Admin test publish | regression-only |
 
 ## Overlay And Modal Map

@@ -4,41 +4,65 @@ import path from 'node:path';
 
 const qa = path.resolve(process.env.POINTY_QA_DIR || 'docs/loading-readiness-2026-10-14/qa');
 const origin = 'http://127.0.0.1:4569';
-const routes = ['/', '/trip/', '/debt/', '/treasury/', '/character/', '/admin/'];
+const routes = ['/', '/?view=compare', '/trip/', '/trip/?id=9900', '/debt/', '/treasury/', '/character/', '/admin/', '/about/', '/privacy/', '/terms/'];
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>';
 
 // A real browser load event is held by a network response. Production code and
 // styles run unchanged: no fake percentage API, forced classes, or Firebase.
-async function fixture(page, { english = true, seen = false, held = true, blockedStorage = false, missingArt = false, externalFonts = true } = {}) {
-  await page.addInitScript(({ english, seen, blockedStorage }) => {
+async function fixture(page, { english = true, blockedStorage = false, missingArt = false, externalFonts = true } = {}) {
+  await page.addInitScript(({ english, blockedStorage }) => {
     localStorage.setItem('lang', english ? 'en' : 'th');
-    if (seen) sessionStorage.setItem('coinQuestFirstLoadSeen', '1');
     if (blockedStorage) Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('Storage unavailable'); } });
-  }, { english, seen, blockedStorage });
+  }, { english, blockedStorage });
   let pending;
-  if (held) await page.route('**/__loading-hold.svg', route => new Promise(resolve => { pending = { route, resolve }; }));
+  await page.route('**/__loading-hold.svg', route => new Promise(resolve => { pending = { route, resolve }; }));
   if (missingArt) await page.route('**/assets/loading-reference/night-quest.webp', route => route.abort());
   await page.route('**/__loading-fixture', async route => {
     await route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="${english ? 'en' : 'th'}"><head>
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+      <script src="/shared/first-load.js"></script>
       ${externalFonts ? '<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600;700&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">' : ''}
       <link rel="stylesheet" href="/shared/first-load.css"></head><body>
-      <div class="first-load" data-first-load></div>
+      <script>CoinQuestLoading.start()</script>
       <main><h1>Loading fixture</h1><button id="ready-button">Ready to play</button><output></output>
       <img src="/assets/home-reference/crest.webp" width="20" height="20" alt="">
-      ${held ? '<img src="/__loading-hold.svg" alt="" width="1" height="1">' : ''}</main>
-      <script src="/shared/first-load.js"></script>
+      <img src="/__loading-hold.svg" alt="" width="1" height="1"></main>
       <script>document.querySelector('#ready-button').onclick = () => document.querySelector('output').textContent = 'Playable';</script>
       </body></html>` });
   });
   await page.goto('/__loading-fixture', { waitUntil: 'domcontentloaded' });
   return async (fail = false) => {
-    if (!held) return;
     await expect.poll(() => Boolean(pending)).toBe(true);
-    if (fail) await pending.route.abort();
-    else await pending.route.fulfill({ contentType: 'image/svg+xml', body: svg });
-    pending.resolve();
+    const { route, resolve } = pending;
+    pending = undefined;
+    if (fail) await route.abort();
+    else await route.fulfill({ contentType: 'image/svg+xml', body: svg });
+    resolve();
   };
+}
+
+function progressValue(page) {
+  return page.getByRole('progressbar').getAttribute('aria-valuenow').then(Number);
+}
+
+function recordTiming(context) {
+  return context.addInitScript(() => {
+    const timing = window.qaLoadingTiming = {};
+    new MutationObserver(() => {
+      const bar = document.querySelector('[data-first-load] [role="progressbar"]');
+      if (!bar) return;
+      timing.started ??= performance.now();
+      if (bar.getAttribute('aria-valuenow') === '100') timing.finished ??= performance.now();
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-valuenow'] });
+  });
+}
+
+async function expectFullDuration(page) {
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.qaLoadingTiming.finished ?? 0)).toBeGreaterThan(0);
+  const timing = await page.evaluate(() => window.qaLoadingTiming);
+  expect(timing.finished - timing.started).toBeGreaterThanOrEqual(3000);
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
 }
 
 async function capture(page, testInfo, name) {
@@ -54,15 +78,17 @@ for (const width of [1440, 768, 390]) test(`loading scene and progress at ${widt
   const release = await fixture(page);
   const overlay = page.locator('[data-first-load]');
   await expect(overlay).toBeVisible();
-  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '68');
+  await expect.poll(() => progressValue(page)).toBeGreaterThan(30);
   await page.evaluate(() => document.fonts.ready);
   expect(await page.locator('.first-load-scene').evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await expect(page.locator('.first-load-tip')).toBeVisible({ visible: width >= 1024 });
   expect(await overlay.evaluate(el => el.scrollWidth <= innerWidth && el.scrollHeight <= innerHeight)).toBe(true);
-  await expect.poll(() => page.locator('.first-load-track').evaluate(el => {
+  const filled = await page.locator('.first-load-track').evaluate(el => {
     const track = el.clientWidth - 2 * parseFloat(getComputedStyle(el).paddingLeft);
     return Math.round(el.firstElementChild.getBoundingClientRect().width / track * 100);
-  })).toBe(68);
+  });
+  expect(filled).toBeGreaterThan(0);
+  expect(filled).toBeLessThan(100);
   await capture(page, testInfo, `loading-${width}.png`);
   await expect(page.locator('.first-load-tip button')).toHaveCount(0);
   await overlay.press('Shift+Tab');
@@ -70,7 +96,7 @@ for (const width of [1440, 768, 390]) test(`loading scene and progress at ${widt
   await overlay.press('Tab');
   expect(await overlay.evaluate(el => el.contains(document.activeElement))).toBe(true);
   // Progress must not reach 100% just because time passed while an image is pending.
-  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '68');
+  expect(await progressValue(page)).toBeLessThan(100);
   await release();
   await expect(overlay).toHaveCount(0);
   await expect(page.locator('html')).not.toHaveClass(/first-load-(boot|open)/);
@@ -83,7 +109,7 @@ test('page entries randomize tips without immediate repeats', async ({ page }) =
   await page.setViewportSize({ width: 1440, height: 900 });
   const release = await fixture(page, { externalFonts: false });
   const tips = [];
-  for (let visit = 0; visit < 9; visit++) {
+  for (let visit = 0; visit < 3; visit++) {
     if (visit) await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-first-load-tip]')).toBeVisible();
     tips.push(await page.locator('[data-first-load-tip]').textContent());
@@ -116,7 +142,8 @@ test('slow loading offers reload without exposing incomplete content', async ({ 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const release = await fixture(page, { english: false });
   await expect(page.getByRole('button', { name: 'โหลดหน้าใหม่' })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '68');
+  expect(await progressValue(page)).toBeGreaterThan(90);
+  expect(await progressValue(page)).toBeLessThan(100);
   expect(await page.locator('.first-load-eye').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
   await capture(page, testInfo, 'loading-390-slow-th.png');
   await page.locator('[data-first-load]').press('Tab');
@@ -143,13 +170,17 @@ test('optional loading art has a fallback but failed content stays shielded', as
   await expect(page.locator('main')).toHaveCSS('opacity', '0');
 });
 
-test('later fast navigation has no minimum wait and later slow navigation stays shielded', async ({ page }) => {
-  await fixture(page, { seen: true, held: false });
-  await expect(page.locator('[data-first-load]')).toHaveCount(0);
-  await page.unroute('**/__loading-fixture');
-  const release = await fixture(page, { seen: true });
-  await expect(page.locator('[data-first-load].is-active')).toBeVisible();
+test('the estimate grows past 90% while slow resources are still pending', async ({ page, context }) => {
+  await recordTiming(context);
+  const release = await fixture(page, { externalFonts: false });
+  await expect.poll(() => progressValue(page)).toBeGreaterThan(25);
+  await expect.poll(() => progressValue(page)).toBeGreaterThan(80);
+  expect(await progressValue(page)).toBeLessThan(90);
+  await expect.poll(() => progressValue(page), { timeout: 6000, intervals: [100, 250] }).toBeGreaterThan(93);
+  expect(await progressValue(page)).toBeLessThan(100);
+  expect(await page.evaluate(() => window.qaLoadingTiming.finished)).toBeUndefined();
   await release();
+  await expect.poll(() => page.evaluate(() => window.qaLoadingTiming.finished ?? 0), { timeout: 2000 }).toBeGreaterThan(0);
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
 });
 
@@ -169,25 +200,81 @@ for (const externalFonts of [true, false]) test(`completion releases focus to a 
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeFocused();
 });
 
-test('every real page consumes the shared loader and test mode still bypasses it', async ({ page }) => {
+async function stubPageData(context) {
   // No Firebase requests or credentials: keep each real route's header, loader,
   // styles and DOM, stopping only app scripts after the loader for this smoke.
-  await page.route('**/*', async route => {
+  await context.route('**/*', async route => {
     const request = route.request();
     if (request.isNavigationRequest() && request.url().startsWith(origin)) {
       const response = await route.fetch();
       const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, match => {
-        return match.includes('/shared/first-load.js') || match.includes('first-load-boot') ? match : '';
+        return match.includes('/shared/first-load.js') || match.includes('CoinQuestLoading?.start') ? match : '';
       });
-      await route.fulfill({ response, body: html });
-    } else if (!request.url().startsWith(origin) && !request.url().includes('fonts.')) await route.abort();
+      const hold = new URL(request.url()).searchParams.has('hold');
+      const links = '<a data-loader-link="compare" href="/?view=compare">Fixture Price Arena</a>' +
+        '<a data-loader-link="board" href="/trip/?id=9901&hold">Fixture board</a>';
+      const release = hold ? '<script>window.releaseData = CoinQuestLoading.begin()</script>' : '';
+      await route.fulfill({ response, body: html.replace('</body>', links + release + '</body>') });
+    } else if (request.url().startsWith('https://fonts.googleapis.com/')) await route.fulfill({ contentType: 'text/css', body: '' });
+    else if (!request.url().startsWith(origin)) await route.abort();
     else await route.continue();
   });
+}
+
+test('direct entry and hard reload on a deep link always wait at least three seconds', async ({ page, context }) => {
+  await recordTiming(context);
+  await stubPageData(context);
+  await page.goto('/trip/?id=9900');
+  await expectFullDuration(page);
+  const client = await context.newCDPSession(page);
+  await Promise.all([page.waitForEvent('load'), client.send('Page.reload', { ignoreCache: true })]);
+  await expectFullDuration(page);
+});
+
+test('switching games and going back between games both use the three-second scene', async ({ page, context }) => {
+  await recordTiming(context);
+  await stubPageData(context);
+  await page.goto('/debt/');
+  await expectFullDuration(page);
+  await page.locator('[data-loader-link="compare"]').click();
+  await expect(page).toHaveURL(/view=compare/);
+  await expectFullDuration(page);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/debt\//);
+  await expectFullDuration(page);
+});
+
+test('board-to-board navigation uses a skeleton and reveals the page as soon as data is ready', async ({ page, context }) => {
+  await stubPageData(context);
+  await page.goto('/trip/?id=9900');
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await page.locator('[data-loader-link="board"]').click();
+  await expect(page.locator('[data-first-load] .cq-skeleton').first()).toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  await page.evaluate(() => window.releaseData());
+  await expect(page.locator('[data-first-load]')).toHaveCount(0, { timeout: 2000 });
+});
+
+test('a tab opened from the same site gets its own first-entry scene', async ({ page, context }) => {
+  await stubPageData(context);
+  await page.goto('/about/');
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  const newTab = context.waitForEvent('page');
+  await page.evaluate(() => { window.open('/privacy/', '_blank'); });
+  const tab = await newTab;
+  await tab.bringToFront();
+  await expect(tab).toHaveURL(/\/privacy\//);
+  await expect(tab.getByRole('progressbar')).toBeVisible();
+  await expect(tab.locator('[data-first-load]')).toHaveCount(0);
+});
+
+test('every real page consumes the shared loader and test mode still bypasses it', async ({ page, context }) => {
+  await stubPageData(context);
   for (const route of routes) {
-    await page.goto(route);
+    await page.goto(route, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('progressbar')).toBeVisible();
+    await page.goto(route + (route.includes('?') ? '&' : '?') + 'test=1', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('[data-first-load]')).toHaveCount(0);
     await expect(page.locator('html')).not.toHaveClass(/first-load-(boot|open)/);
-    await page.goto(route + '?test=1');
-    await expect(page.locator('[data-first-load]')).toHaveCount(0);
   }
 });

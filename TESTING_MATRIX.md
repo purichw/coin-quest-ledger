@@ -7,6 +7,10 @@ Last updated 2026-12-01
 Use this to choose the minimum responsible verification for a change. It keeps
 test expectations out of scattered handoff notes.
 
+[Web Test Cases and Test Results](https://docs.google.com/spreadsheets/d/1-YN5AuWdmxpvdIE9s42wg13TEoHUOOElGTLu2RKe5xg/edit?gid=0#gid=0)
+link the checks to approved requirements. Append each execution with its
+fixture, revision and evidence so prior runs remain available.
+
 ## Commands
 
 ```bash
@@ -51,6 +55,8 @@ the relevant iPhone widths from `$mobile-web-qa` / `CLAUDE_TO_A_TEE_QA.md`.
 | Settlement/split math | `npm run test:unit` locally and full CI before deploy |
 | Invite/guest/reminders | `npm run test:syntax`, `npm run test:unit`, targeted invite Playwright test |
 | Character/Profile aggregation | `npm run test:unit`, Character Profile e2e |
+| Account-only Debt Dragon, Treasury and Price Arena | `module-cloud` and `profile-backup` unit tests, plus the account-only cases in `account-persistence.spec.mjs` |
+| Shared loading and navigation | `first-load.spec.mjs` and `loading-readiness.spec.mjs` cover the three-second scene, slow readiness, internal skeletons and retry |
 | Auth/signup/recovery | targeted profile e2e, `npm run test:backend`, affected native contracts/Simulator |
 | Production domain / auth origin | `tests/unit/production-domain.test.mjs`, affected native URL contracts, Firebase authorized domains and fresh Google Admin login; for release verify exact SHA/alias, new routes and retired-host behavior |
 | Admin Portal | Admin e2e group; usually full `npm test` |
@@ -83,7 +89,7 @@ for the production checks.
 
 ## Useful Targeted Tests
 
-October 13 website coverage is split into focused files:
+Web coverage is split into focused files:
 `navigation-home`, `player-consistency`, `split-entry`, `split-board`,
 `character-profile`, `welcome-tour`, `first-load`, `debt-dragon`, `price-arena`
 and `treasury`. Auth/signup/creation and Firebase transport fault injection live

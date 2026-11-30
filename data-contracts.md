@@ -1,6 +1,6 @@
 # Coin Quest Ledger Data Contracts
 
-Last updated: 2026-10-16
+Last updated: 2026-12-01
 
 ## Purpose
 
@@ -8,20 +8,26 @@ This file documents the live data shapes that should be preserved when adding fe
 
 2026-06-21 profile refactor note: splitting `shared/profile-hub.js` into focused `shared/profile-*.js` modules did not change the persisted Firestore/localStorage contracts below.
 
-2026-10-12 rebuild: native and web share owner-scoped `playerModules/{uid}` for Debt Dragon, Treasury and Compare. `shared/module-cloud.js` bridges account-scoped browser stores, preserving unsynced local data through an explicit conflict choice and backups. Verify the release commit and production alias before claiming that an installed/deployed client has these contracts.
+Debt Dragon, Treasury and Compare share the owner-scoped document
+`playerModules/{uid}`. The web bridge keeps the confirmed state in memory and
+acknowledges edits after a server transaction commits. When another client has
+updated the same module, the web bridge loads the current server value and the
+player can review it before resubmitting. Obsolete browser game records, sync
+metadata and device backups are cleared on web startup.
+
+Live player records use their account data source. CMS-owned content uses its
+published source when the feature defines one. An unpublished optional surface
+can be omitted or show an empty state. Examples can appear in clearly labeled
+help or test fixtures.
 
 2026-10-12 local frontend regression: financial forms use the shared strict
 validators in `shared/pointy-logic.js` before mutation. Browser character creation
 persists its local mirror only after the Firebase transaction commits; account
 hydration waits for the cloud record before offering character creation. Browser
-local backup exports now use `__coin_quest_backup: 2` with the owner UID and an
-allowlist of current-account finance/profile keys and presentation preferences.
-Version-1 imports are accepted only for compatible current-account keys;
-authentication/session/owner tokens are never imported. Finance payloads are
-validated before any writes. This remains a local-data format, distinct from
-native `coin-quest-player-v1`; restoring local data is not evidence of a completed
-cloud sync. See `docs/frontend-regression-2026-10-12/README.md` for test and release
-status.
+preference backups use `__coin_quest_backup: 2` with an owner UID and the language
+and theme keys. Existing version-1 and version-2 files can restore those
+preferences. Native backup validation uses its separate `coin-quest-player-v1`
+format.
 
 Player profile board discovery includes `access.ownerUids`; legacy name/character
 and owner-hash links remain supported. Shared-board frontend XP persistence only
@@ -616,9 +622,6 @@ Currently scoped bases:
 - `pointy_profile_v1`
 - `pointy_character_registry_v1`
 - `coin_quest_trip_snapshots_v1`
-- `pointy_debt_v5`
-- `pointy_treasury_v1`
-- `pointy_compare_v2`
 - `last_trip_id`
 
 `coin_quest_trip_snapshots_v1` is a convenience snapshot for current open
@@ -686,9 +689,10 @@ Shared UI compatibility/settings object. At minimum:
 
 Do not assume this object only contains `theme`.
 
-### `pointy_compare_v2`
+### `playerModules/{uid}.comparisons`
 
-Price Arena comparisons stored in Home/Compare.
+Price Arena comparisons read by Home and Price Arena. The browser key
+`pointy_compare_v2` is used by explicit `?test=1` fixtures.
 
 ```js
 Array<{
@@ -710,13 +714,12 @@ Normalization/ranking belongs in `shared/pointy-logic.js`.
 
 ### Debt Dragon
 
-- Normal key: `pointy_debt_v5`
+- Account field: `playerModules/{uid}.debt`
 - Test key: `pointy_test_debt_v1`
 - Settings key: `pointy_debt_settings_v1`
 
-Debt Dragon uses an account-scoped local cache and the shared playerModules
-cloud bridge. Character progress is published only after the local save succeeds;
-the cloud bridge separately reports conflicts or synchronization failures.
+Debt Dragon loads the signed-in account and publishes progress after an
+acknowledged server save.
 
 Debt Dragon debts now track daily interest state in addition to the legacy
 monthly forecast fields:
@@ -771,7 +774,7 @@ Rules:
 
 ### Treasury
 
-Treasury uses local module storage in `treasury/app.js`. Keep it local-first until a broader persistence/security plan is chosen.
+Treasury uses `playerModules/{uid}.treasury` through the shared account bridge.
 
 ### Admin Drafts
 

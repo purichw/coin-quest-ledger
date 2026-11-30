@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="/shared/first-load.js"></script>
+  <link rel="stylesheet" href="/shared/first-load.css">
   <title>เกี่ยวกับเรา · Coin Quest Ledger</title>
   <meta name="description" content="Coin Quest Ledger เปลี่ยนการจัดการเงินในชีวิตประจำวันให้เป็นการผจญภัย แบ่งค่าใช้จ่าย ติดตามหนี้ บันทึกรายรับรายจ่าย และเปรียบเทียบราคา">
   <link rel="canonical" href="https://coinquestledger.vercel.app/about/">
@@ -14,6 +16,7 @@
   <script src="/shared/player-layout.js" defer></script>
 </head>
 <body>
+  <script>window.CoinQuestLoading?.start?.()</script>
   <a class="skip-link" href="#main">ข้ามไปเนื้อหา</a>
   <cq-player-header public></cq-player-header>
   <main id="main" class="info-main">

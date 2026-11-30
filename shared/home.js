@@ -59,9 +59,10 @@
     const streak = read('pointy_profile_v1', {}).streak || profile.streak || 0;
     const reminderCount = window.PointyProfileHub?.computeReminders?.()?.length ?? 0;
     const capped = reminderCount > 9;
-    const dragons = (read('pointy_debt_v5', {}).dragons || []).filter(d => !d.archived && !d.slain);
+    const debt = isTestMode() ? read('pointy_debt_v5', {}) : window.PointyProfileHub?.moduleData('debt');
+    const dragons = (debt?.dragons || []).filter(d => !d.archived && !d.slain);
     const balance = dragons.reduce((sum, d) => sum + Math.max(0, Number(d.balance) || 0), 0);
-    const tr = read('pointy_treasury_v1', {});
+    const tr = (isTestMode() ? read('pointy_treasury_v1', {}) : window.PointyProfileHub?.moduleData('treasury')) || {};
     const left = (Number(tr.income) || 0) - (tr.expenses || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const recent = recentRoute();
     document.getElementById('home-sub').textContent = s.pick;
@@ -79,7 +80,7 @@
     const stats = [
       [['scroll', `${profile.quests || 0} ${s.quests}`], ['split', `${boardCount()} ${s.parties}`]],
       [['debt', `${dragons.length} ${s.dragons}`], ['coin', `${s.debt} ${money(balance)}`]],
-      [['scroll', `${comparisons.length} ${s.deals}`], ['shield', `${s.saved} ${profile.bestRescue || 0}%`]],
+      [['scroll', `${(isTestMode() ? comparisons : window.PointyProfileHub?.moduleData('comparisons') || []).length} ${s.deals}`], ['shield', `${s.saved} ${profile.bestRescue || 0}%`]],
       [['shield', `${(tr.categories || []).length} ${s.wards}`], ['coin', `${s.left} ${money(left)}`]]
     ];
     document.getElementById('home-grid').innerHTML = modules.map((m, i) => `<a class="game-card" data-home-card="${m.id}" href="${escape(withTestParam(m.href))}">

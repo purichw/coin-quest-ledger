@@ -121,13 +121,13 @@
       themeLight: 'โหมดสว่าง',
       themeDark: 'โหมดดันเจียน',
       takeTour: 'ดูคำแนะนำการใช้งานอีกครั้ง',
-      backup: 'สำรองข้อมูล',
-      backupSub: 'สำรองข้อมูลการเงิน โปรไฟล์ และการตั้งค่าในเครื่องของบัญชีนี้',
+      backup: 'สำรองการตั้งค่า',
+      backupSub: 'ส่งออกภาษาและธีมที่ใช้บนเบราว์เซอร์นี้',
       exportData: 'ส่งออกข้อมูล',
       importData: 'กู้คืนข้อมูล',
       backupBad: 'ไฟล์สำรองข้อมูลไม่ถูกต้อง',
       backupRestored: 'กู้ข้อมูลแล้ว กำลังโหลดใหม่',
-      restoreConfirm: 'กู้คืนไฟล์นี้? ข้อมูลการเงิน โปรไฟล์ และการตั้งค่าในเครื่องที่อยู่ในไฟล์จะถูกแทนที่ โดยไม่เปลี่ยนบัญชีที่เข้าสู่ระบบ',
+      restoreConfirm: 'นำภาษาและธีมจากไฟล์นี้มาใช้บนเบราว์เซอร์นี้?',
       reminders: 'การแจ้งเตือน',
       remOverdue: 'เกินกำหนดชำระ',
       remToday: 'ครบกำหนดวันนี้',
@@ -275,13 +275,13 @@
       themeLight: 'Light mode',
       themeDark: 'Dungeon mode',
       takeTour: 'Replay Welcome Tour',
-      backup: 'Data backup',
-      backupSub: 'Back up this account’s local finance data, profile and preferences',
+      backup: 'Preferences backup',
+      backupSub: 'Export this browser’s language and theme',
       exportData: 'Export data',
       importData: 'Restore backup',
       backupBad: 'Invalid backup file',
       backupRestored: 'Restored. Reloading',
-      restoreConfirm: 'Restore this backup? Local finance data, profile and preferences included in the file will be replaced. Your signed-in account stays the same.',
+      restoreConfirm: 'Apply the language and theme from this file in this browser?',
       reminders: 'Reminders',
       remOverdue: 'Overdue',
       remToday: 'Due today',
@@ -836,6 +836,7 @@
     if (!force && liveTripLoadKey === key && liveTripLoaded) return liveTripEntries;
     if (liveTripLoading) return liveTripEntries;
     liveTripLoading = true;
+    const modulesAtRead = liveModules;
     try {
       const [ledger, modules, activity] = await Promise.all([
         window.PointyFirebase.partyLedger('list'),
@@ -849,7 +850,11 @@
         })
       ]);
       if (loadAuth()?.uid !== account.uid) return [];
-      liveModules = modules.data() || {}; liveModulesUid = account.uid;
+      // A module can save while this profile read is in flight.
+      const savedDuringRead = liveModulesUid === account.uid
+        ? Object.fromEntries(Object.entries(liveModules || {}).filter(([field, value]) => value !== modulesAtRead?.[field]))
+        : {};
+      liveModules = { ...modules.data(), ...savedDuringRead }; liveModulesUid = account.uid;
       patchProfile(activity);
       liveTripEntries = ledger.entries || [];
       ledgerNotices = ledger.notices || [];
@@ -874,6 +879,7 @@
       context.streak = profile?.streak || 0;
       reminders = computeReminders();
       renderTopbar();
+      window.dispatchEvent(new Event('pointy-profile-updated'));
       if (rerenderProfile && overlay?.querySelector('.profile-drawer')) showProfile({ refreshLive: false });
       if (overlay?.querySelector('.rem-panel:not(.recovery-panel)')) renderRemindersOverlay();
     }).finally(() => releaseEntry?.());
@@ -1094,17 +1100,20 @@
     if (!window.PointyLogic?.computeParty) return [];
     return window.PointyLogic.computeParty(c, { classOf: name => c.heroClasses?.[name] || 'warrior' });
   }
+  function moduleData(field) {
+    return liveModulesUid === loadAuth()?.uid ? liveModules?.[field] : undefined;
+  }
   function loadDebt() {
-    const raw = liveModulesUid === loadAuth()?.uid && liveModules?.debt !== undefined ? liveModules.debt : readScopedJson('pointy_debt_v5', null);
-    const fallback = hasScopedAccount() ? { dragons: [], settings: {}, profile: {}, history: [], stats: {} } : window.PointyLogic.SEED_DEBT;
-    return window.PointyLogic?.normalizeDebtState ? window.PointyLogic.normalizeDebtState(raw || fallback) : (raw || fallback || {});
+    const raw = TEST_MODE ? readScopedJson('pointy_debt_v5', null) : moduleData('debt');
+    const state = raw || { dragons: [] };
+    return window.PointyLogic?.normalizeDebtState ? window.PointyLogic.normalizeDebtState(state) : state;
   }
   function loadCompare() {
-    const raw = liveModulesUid === loadAuth()?.uid && liveModules?.comparisons !== undefined ? liveModules.comparisons : readScopedJson('pointy_compare_v2', readScopedJson('pointy_compare_v1', []));
+    const raw = TEST_MODE ? readScopedJson('pointy_compare_v2', []) : moduleData('comparisons');
     return Array.isArray(raw) ? raw : [];
   }
   function loadTreasury() {
-    const raw = liveModulesUid === loadAuth()?.uid && liveModules?.treasury !== undefined ? liveModules.treasury : readScopedJson('pointy_treasury_v1', null);
+    const raw = TEST_MODE ? readScopedJson('pointy_treasury_v1', null) : moduleData('treasury');
     if (raw && typeof raw === 'object') return raw;
     return {};
   }
@@ -2174,7 +2183,9 @@
 
   window.addEventListener('pointy-module-synced', event => {
     if (event.detail?.uid !== loadAuth()?.uid) return;
-    liveModulesUid = event.detail.uid; liveModules = { ...(liveModules || {}), [event.detail.field]: event.detail.value };
+    const { uid, field, value } = event.detail;
+    liveModules = { ...(liveModulesUid === uid ? liveModules : {}), [field]: value };
+    liveModulesUid = uid;
     refresh({ toast: false });
   });
   window.PointyProfileHub = {
@@ -2184,6 +2195,7 @@
     updateTripSnapshot,
     computeProfile,
     computeReminders,
+    moduleData,
     evalAchievements,
     showProfile,
     showLogin: showLoginGate,

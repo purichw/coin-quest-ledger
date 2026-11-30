@@ -47,7 +47,7 @@ function cloudFixture({ existing, delayed, signedOut, ownedBoard, moduleError, a
   const records = JSON.parse(sessionStorage.getItem('qa-cloud-records') || 'null') || (newAccount ? {} : { ['users/' + user.uid]: initial, ...(existing ? { 'characters/8899': hero } : {}), ...(ownedBoard ? { 'trips/4466': { tripName: 'TEST UID-owned board', participants: [], expenses: [], access: { ownerUids: [user.uid] }, admin: { adminName: 'Old nickname' } } } : {}) });
   let release; const ready = delayed ? new Promise(r => { release = r; }) : Promise.resolve();
   window.qaReleaseAccount = () => release?.();
-  window.qaRecords = records; window.qaCharacterWrites = 0;
+  window.qaRecords = records; window.qaCharacterWrites = 0; window.qaModuleReads = 0; window.qaModuleWrites = 0;
   const snapshot = path => ({ exists: !!records[path], id: path.split('/').pop(), data: () => structuredClone(records[path]) });
   function collection(path) {
     const query = { get: async () => { if (path === 'trips' && window.qaFailBoardRead) throw new Error('TEST read unavailable'); const docs = Object.keys(records).filter(key => key.startsWith(path + '/') && !key.slice(path.length + 1).includes('/')).map(key => snapshot(key)); return { docs, empty: !docs.length, forEach(fn) { docs.forEach(fn); } }; }, where: () => query, orderBy: () => query, limit: () => query,
@@ -62,13 +62,18 @@ function cloudFixture({ existing, delayed, signedOut, ownedBoard, moduleError, a
   }
   const db = { collection, runTransaction: async callback => {
     const writes = [];
-    const result = await callback({ get: async ref => snapshot(ref.path), set: (ref, value, opts) => writes.push([ref.path, value, !!opts?.merge]), update: (ref, value) => writes.push([ref.path, value, true]) });
+    const result = await callback({ get: async ref => snapshot(ref.path), set: (ref, value, opts) => writes.push([ref.path, value, !!(opts?.merge || opts?.mergeFields)]), update: (ref, value) => writes.push([ref.path, value, true]) });
     if (writes.some(([path]) => path.startsWith('characters/'))) {
       window.qaCharacterWrites++;
       if (characterDelay) await new Promise(resolve => { window.qaReleaseCharacter = resolve; });
       if (window.qaCharacterWrites === 1 && !newAccount) throw Object.assign(new Error('simulated network failure'), { code: 'unavailable' });
     }
     if (writes.some(([path]) => path.startsWith('trips/')) && window.qaFailBoardWrite) { window.qaFailBoardWrite = false; throw new Error('TEST board write unavailable'); }
+    if (writes.some(([path]) => path.startsWith('playerModules/'))) {
+      if (window.qaHoldModuleWrite) await new Promise(resolve => { window.qaReleaseModuleWrite = resolve; });
+      if (window.qaFailModuleWrite) throw new Error('TEST module write unavailable');
+      window.qaModuleWrites++;
+    }
     writes.forEach(([path, value, merge]) => { records[path] = merge ? { ...records[path], ...value } : value; });
     sessionStorage.setItem('qa-cloud-records', JSON.stringify(records)); return result;
   } };
@@ -115,7 +120,10 @@ function cloudFixture({ existing, delayed, signedOut, ownedBoard, moduleError, a
   window.firebase = { apps: [{}], auth: () => auth, firestore: Object.assign(() => db, { FieldValue: { serverTimestamp: () => Date.now(), delete: () => null } }) };
   window.qaModuleError = moduleError;
   window.PointyFirebase = { init: () => window.firebase, auth: () => auth, firestore: () => db, serverTimestamp: () => Date.now(), partyLedger, freshGet: ref => {
-    if (ref.path?.startsWith('playerModules/') && window.qaModuleError) return Promise.reject(new Error('FirebaseError: internal database project path'));
+    if (ref.path?.startsWith('playerModules/')) {
+      window.qaModuleReads++;
+      if (window.qaModuleError) return Promise.reject(new Error('FirebaseError: internal database project path'));
+    }
     return ref.get();
   } };
 }
@@ -216,7 +224,7 @@ test('page readiness includes initial game data and notification badges after ac
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
 });
 
-test('Home and Price Arena navigation including Back waits for the destination artwork', async ({ page }) => {
+test('Home and Price Arena navigation including Back use the skeleton until destination artwork is ready', async ({ page }) => {
   await installCloud(page, { existing: true }); await page.goto('/');
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
   const held = new Map();
@@ -237,7 +245,8 @@ test('Home and Price Arena navigation including Back waits for the destination a
   await page.locator('#arena-hero').evaluate(el => el.style.setProperty('--cq-banner-art', 'url(/__nav-arena.svg)'));
   await page.locator('[data-home-card="compare"]').click();
   await expect(page).toHaveURL(/view=compare/);
-  await expect(page.locator('[data-first-load]')).toBeVisible();
+  await expect(page.locator('[data-first-load] .cq-skeleton').first()).toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
   await expect(page.locator('#compare-view')).toHaveCSS('opacity', '0');
   await release('/__nav-arena.svg');
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
@@ -246,7 +255,8 @@ test('Home and Price Arena navigation including Back waits for the destination a
     const img = new Image(20, 20); img.loading = 'lazy'; img.src = '/__nav-home.svg'; el.append(img);
   });
   await page.goBack();
-  await expect(page.locator('[data-first-load]')).toBeVisible();
+  await expect(page.locator('[data-first-load] .cq-skeleton').first()).toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
   await expect(page.locator('#home-view')).toHaveCSS('opacity', '0');
   await release('/__nav-home.svg');
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
@@ -261,7 +271,7 @@ for (const route of ['/', '/debt/', '/treasury/']) {
   test(`routine account sync leaves no player banner on ${route}`, async ({ page }, testInfo) => {
     await installCloud(page, { existing: true }); await page.goto(route);
     await expect(page.locator('.login-gate')).toHaveCount(0);
-    await expect.poll(() => page.evaluate(() => Object.keys(window.PointyScope.getJSON('pointy_module_sync_v1', {}, { account: window.PointyScope.readAuth() })).length)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => window.qaModuleReads)).toBeGreaterThan(0);
     await expect(page.locator('.module-sync-banner')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'ตรวจข้อมูลล่าสุด' })).toHaveCount(0);
     await expect(page.locator('.account-hero-note')).toHaveCount(0);
@@ -312,6 +322,156 @@ test('player connection failure stays actionable and disappears after retry', as
   await page.evaluate(() => { window.qaModuleError = false; });
   await notice.getByRole('button', { name: 'ลองอีกครั้ง', exact: true }).click();
   await expect(notice).toHaveCount(0);
+});
+
+async function seedLegacyModuleData(page, { withAccountData = true } = {}) {
+  await page.addInitScript(withAccountData => {
+    if (sessionStorage.getItem('qa-seeded-modules')) return;
+    sessionStorage.setItem('qa-seeded-modules', '1');
+    const uid = 'qa-persistence';
+    const hero = { id: '8899', name: 'TEST Account Hero', ownerUid: uid, class: 'warrior', gender: 'male' };
+    const month = date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+    const modules = {
+      uid, characterId: hero.id,
+      debt: { dragons: [{ id: 'cloud-dragon', name: 'TEST Account debt', balance: 4000, original: 4000, apr: 0, payMode: 'adhoc' }] },
+      treasury: { month: month(new Date()), income: 12345, categories: [], expenses: [], bills: [] },
+      comparisons: [{ id: 'cloud-product', name: 'TEST Account product', baseUnit: 'g', offers: [] }]
+    };
+    sessionStorage.setItem('qa-cloud-records', JSON.stringify({
+      ['users/' + uid]: { uid, username: 'qa.persistence', userId: hero.id, name: 'TEST Account', status: 'active', character: hero },
+      ['characters/' + hero.id]: hero,
+      ...(withAccountData ? { ['playerModules/' + uid]: modules } : {})
+    }));
+    localStorage.setItem('pointy_debt_v5::uid_' + uid, JSON.stringify({ dragons: [{ id: 'stale', name: 'TEST Legacy debt', balance: 999 }] }));
+    localStorage.setItem('pointy_treasury_v1::uid_' + uid, JSON.stringify({ income: 88999 }));
+    localStorage.setItem('pointy_compare_v2::uid_' + uid, JSON.stringify([{ id: 'stale', name: 'TEST Legacy product', baseUnit: 'g' }]));
+    localStorage.setItem('pointy_compare_v1', '[]');
+    localStorage.setItem('pointy_debt_v4::uid_other-account', '{}');
+    localStorage.setItem('pointy_module_sync_v1::uid_' + uid, '{}');
+    localStorage.setItem('pointy_module_backup_debt_1234::uid_' + uid, '{}');
+    localStorage.setItem('pointy_module_backup_latest_debt::uid_' + uid, '"old-key"');
+    localStorage.setItem('pointy_debt_settings_v1', JSON.stringify({ strategy: 'snowball', sound: false }));
+    localStorage.setItem('lang', 'th');
+  }, withAccountData);
+}
+
+for (const [route, selector, accountText, emptySelector] of [
+  ['/debt/', '[data-dragon-id="cloud-dragon"]', 'TEST Account debt', '.debt-first-run'],
+  ['/treasury/', '.stat-income', '12,345', '.budget-empty'],
+  ['/?view=compare', '.cmp-name', 'TEST Account product', '.arena-empty']
+]) {
+  test(`account-only modules clear legacy device data and show the server on ${route}`, async ({ page }) => {
+    await installCloud(page, { existing: true });
+    await seedLegacyModuleData(page);
+    await page.goto(route);
+    await expect(page.locator('[data-first-load]')).toHaveCount(0, { timeout: 8000 });
+    await expect(page.locator(selector).first()).toContainText(accountText);
+    await expect(page.locator('.module-sync-banner')).toHaveCount(0);
+    await expect(page.locator('main:visible')).not.toContainText(/TEST Legacy|88,999/);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /^pointy_(?:debt_v[1-5]|treasury_v1|compare_v[12]|module_(?:sync|backup))/.test(key)))).toEqual([]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pointy_debt_settings_v1')))).toEqual({ sound: false });
+    expect(await page.evaluate(() => window.qaModuleWrites)).toBe(0);
+  });
+  test(`account-only modules start empty even if an older device had records on ${route}`, async ({ page }) => {
+    await installCloud(page, { existing: true });
+    await seedLegacyModuleData(page, { withAccountData: false });
+    await page.goto(route);
+    await expect(page.locator('[data-first-load]')).toHaveCount(0, { timeout: 8000 });
+    await expect(page.locator('.module-sync-banner')).toHaveCount(0);
+    await expect(page.locator(emptySelector)).toBeVisible();
+    await expect(page.locator('main:visible')).not.toContainText(/TEST Legacy|88,999|นมจืด UHT/);
+    expect(await page.evaluate(() => window.qaRecords['playerModules/qa-persistence'])).toBeUndefined();
+  });
+}
+
+test('account-only Debt Dragon saves a new debt to the server and reopens it after reload', async ({ page }) => {
+  await installCloud(page, { existing: true });
+  await seedLegacyModuleData(page);
+  await page.goto('/debt/');
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await page.locator('.add-dragon').click();
+  await page.locator('#new-name').fill('TEST Online debt');
+  await page.locator('#new-balance').fill('1000');
+  await page.locator('#new-original').fill('1000');
+  await page.locator('#new-apr').fill('0');
+  await page.locator('#new-payment').fill('200');
+  await page.locator('#new-dueDay').fill('20');
+  await page.locator('.df-actions .btn-primary').click();
+  await expect(page.locator('.dragon-card').filter({ hasText: 'TEST Online debt' })).toBeVisible();
+  expect(await page.evaluate(() => ({
+    debts: window.qaRecords['playerModules/qa-persistence'].debt.dragons.length,
+    legacy: localStorage.getItem('pointy_debt_v5::uid_qa-persistence'),
+    writes: window.qaModuleWrites
+  }))).toEqual({ debts: 2, legacy: null, writes: 1 });
+  await page.reload();
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await expect(page.locator('.dragon-card').filter({ hasText: 'TEST Online debt' })).toBeVisible();
+});
+
+test('account-only Price Arena saves a new product to the server and reopens it after reload', async ({ page }) => {
+  await installCloud(page, { existing: true });
+  await seedLegacyModuleData(page);
+  await page.goto('/?view=compare');
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await page.locator('.arena-new').click();
+  await page.locator('#new-name').fill('TEST Online product');
+  await page.locator('.form-actions .btn-primary').click();
+  await expect(page.locator('.cmp-name').filter({ hasText: 'TEST Online product' })).toBeVisible();
+  expect(await page.evaluate(() => ({
+    products: window.qaRecords['playerModules/qa-persistence'].comparisons.map(product => product.name),
+    legacy: localStorage.getItem('pointy_compare_v2::uid_qa-persistence'),
+    writes: window.qaModuleWrites
+  }))).toEqual({ products: ['TEST Online product', 'TEST Account product'], legacy: null, writes: 1 });
+  await page.reload();
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await expect(page.locator('.cmp-name').filter({ hasText: 'TEST Online product' })).toBeVisible();
+});
+
+test('account-only Treasury waits for commit, keeps a failed form intact and adopts a newer server balance', async ({ page }) => {
+  await installCloud(page, { existing: true });
+  await seedLegacyModuleData(page);
+  await page.goto('/treasury/');
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  const income = page.locator('#income-input');
+  const notice = page.getByRole('complementary', { name: 'ข้อมูลที่ต้องตรวจสอบ' });
+  const submit = page.getByRole('button', { name: 'บันทึก', exact: true });
+  await page.locator('[data-action="income"]').click();
+  await income.fill('18000');
+  await page.evaluate(() => { window.qaHoldModuleWrite = true; window.qaFailModuleWrite = true; });
+  await submit.click();
+  await expect(submit).toBeDisabled();
+  await expect(income).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof window.qaReleaseModuleWrite)).toBe('function');
+  expect(await page.evaluate(() => window.qaRecords['playerModules/qa-persistence'].treasury.income)).toBe(12345);
+  await page.evaluate(() => { window.qaHoldModuleWrite = false; window.qaReleaseModuleWrite(); });
+  await expect(page.locator('#income-save-error')).toBeVisible();
+  await expect(income).toHaveValue('18,000');
+  await expect(notice).toContainText('บันทึกลงบัญชีไม่สำเร็จ');
+
+  await page.evaluate(() => {
+    window.qaFailModuleWrite = false;
+    window.qaRecords['playerModules/qa-persistence'].treasury.income = 15000;
+  });
+  await submit.click();
+  await expect(notice).toContainText('ข้อมูลบัญชีล่าสุด');
+  await expect(income).toHaveValue('18,000');
+  expect(await page.evaluate(() => window.qaModuleWrites)).toBe(0);
+  await page.getByRole('button', { name: 'ยกเลิก', exact: true }).click();
+  await page.locator('[data-action="income"]').click();
+  await expect(income).toHaveValue('15,000');
+  await income.fill('18000');
+  await submit.click();
+  await expect(income).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  expect(await page.evaluate(() => ({
+    saved: window.qaRecords['playerModules/qa-persistence'].treasury.income,
+    comparisons: window.qaRecords['playerModules/qa-persistence'].comparisons.length,
+    legacy: localStorage.getItem('pointy_treasury_v1::uid_qa-persistence'),
+    writes: window.qaModuleWrites
+  }))).toEqual({ saved: 18000, comparisons: 1, legacy: null, writes: 1 });
+  await page.reload();
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await expect(page.locator('.stat-income')).toContainText('18,000');
 });
 
 test('login and signup omit backend copy and configuration errors use player language', async ({ page }, testInfo) => {

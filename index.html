@@ -6,8 +6,7 @@
   <meta name="google-site-verification" content="a2R10RV7VIsK2sBj-pwJwOYKZ_0IBpD367e89EEj20E" />
   <title>Coin Quest Ledger</title>
   <link rel="icon" href="data:,">
-  <script>(function(){if(new URLSearchParams(location.search).get("test")==="1")return;document.documentElement.classList.add("first-load-boot");document.addEventListener("error",function(e){if(e.target.matches?.('link[rel="stylesheet"],script[src]'))e.target.dataset.firstLoadFailed="true"},true)})();</script>
-  <style data-entry-guard>html.first-load-boot,html.first-load-boot body{background:#10101e!important}html.first-load-boot body>:not([data-first-load]){opacity:0!important;pointer-events:none!important}html.first-load-boot .first-load{position:fixed;inset:0;z-index:2147483647;background:#10101e;visibility:visible;opacity:1}</style>
+  <script src="/shared/first-load.js"></script>
   <script>(function(){try{var t=localStorage.getItem("pointy_theme")||((JSON.parse(localStorage.getItem("coin_quest_ui_v1")||"{}")||{}).theme);if(t==="dungeon"||t==="tavern")document.documentElement.setAttribute("data-theme",t)}catch(_){}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -103,8 +102,7 @@
   <script src="/shared/player-layout.js"></script>
 </head>
 <body data-page="home">
-  <div class="first-load" data-first-load></div>
-  <script src="/shared/first-load.js"></script>
+  <script>window.CoinQuestLoading?.start?.()</script>
   <cq-player-header></cq-player-header>
 
   <main class="home app-view" id="home-view">
@@ -156,7 +154,7 @@
   <script src="/shared/firebase-client.js"></script>
   <script src="/shared/module-cloud.js"></script>
   <script>
-    PointyModuleCloud.register({ key: STORE_KEY, field: 'comparisons', empty: () => [], apply: value => { comparisons = value.map(normalizeComparison); renderAll(); } });
+    PointyModuleCloud.register({ field: 'comparisons', empty: () => [], apply: value => { comparisons = Array.isArray(value) ? value.map(normalizeComparison) : []; renderAll(); } });
   </script>
   <script src="/shared/board-invites.js"></script>
   <script src="/shared/profile-session.js"></script>

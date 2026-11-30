@@ -1,4 +1,5 @@
 const TR_KEY = 'pointy_treasury_v1';
+const TREASURY_TEST_MODE = new URLSearchParams(location.search).get('test') === '1';
 const THEME_KEY = 'pointy_theme';
 const UI_KEY = 'coin_quest_ui_v1';
 
@@ -211,32 +212,13 @@ function normalizeTreasury(data) {
   return next;
 }
 function loadTreasury() {
-  try {
-    if (window.PointyScope) {
-      const scoped = window.PointyScope.getJSON(TR_KEY, null);
-      return scoped ? normalizeTreasury(scoped) : blankTreasury();
-    }
-    const raw = localStorage.getItem(TR_KEY);
-    if (raw) return normalizeTreasury(JSON.parse(raw));
-  } catch (_) {}
-  return blankTreasury();
-}
-function save() {
-  try {
-    if (window.PointyScope) window.PointyScope.setJSON(TR_KEY, S);
-    else localStorage.setItem(TR_KEY, JSON.stringify(S));
-  } catch (_) {}
-  window.dispatchEvent(new CustomEvent('pointy-treasury-changed'));
-  window.dispatchEvent(new CustomEvent('coin-quest-state-changed'));
+  return TREASURY_TEST_MODE ? normalizeTreasury(PointyScope.getJSON(TR_KEY, null)) : blankTreasury();
 }
 function catSpent(tr, catId) { return PointyLogic.treasurySpent({ expenses: (tr.expenses || []).filter(e => e.catId === catId) }); }
 function totalSpent(tr) { return PointyLogic.treasurySpent(tr); }
 function totalBudget(tr) { return (tr.categories || []).reduce((a, c) => a + (Number(c.budget) || 0), 0); }
 function wonMonthCount(tr = S) {
   return Math.max(Number(tr.stats?.monthsWon) || 0, new Set((tr.history || []).filter(row => row.won && row.month).map(row => row.month)).size);
-}
-function recordMonthClose(won, spent) {
-  S = PointyLogic.treasuryClose(S);
 }
 function billPaidThisMonth(tr, billId, mk = tr.month) { return PointyLogic.treasuryBillPaid({ ...tr, month: mk }, billId); }
 function billDueStatus(bill, tr = S, today = new Date()) {
@@ -322,13 +304,10 @@ function statusTextForBill(bill) {
 }
 function rolloverIfNeeded() {
   const cur = monthKey(new Date());
-  if (S.month === cur) return;
-  const spent = totalSpent(S);
-  const won = spent <= Number(S.income || 0);
-  recordMonthClose(won, spent);
-  S.month = cur;
-  S.expenses = [];
-  save();
+  if (S.month >= cur) return;
+  // Derive the current month's view from the account and include it with the next save.
+  S = PointyLogic.treasuryClose(S, cur);
+  if (TREASURY_TEST_MODE) PointyScope.setJSON(TR_KEY, S);
 }
 function renderAll() { render(); }
 // View-only controls never change the active month's financial state.
@@ -637,7 +616,7 @@ function validateIncome() {
     return null;
   }
 }
-function saveIncome() {
+async function saveIncome() {
   const income = validateIncome();
   if (income === null) { document.getElementById('income-input')?.focus(); return; }
   const feedback = document.getElementById('income-save-error');
@@ -646,23 +625,26 @@ function saveIncome() {
     feedback.hidden = false;
     return;
   }
-  if (!persistTreasuryEdit({...S, income})) {
+  if (!await persistTreasuryEdit({...S, income})) {
     feedback.textContent = trText('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง ข้อมูลที่กรอกยังอยู่','Could not save. Your draft is still here; please try again.');
     feedback.hidden = false;
     return;
   }
   closeModal(); render(); toast(trText('บันทึกรายรับของเดือนแล้ว','Monthly income saved'));
 }
-// Income and category drafts share persistence, but own their validation and feedback.
-function persistTreasuryEdit(next) {
-  const previous = S;
+async function persistTreasuryEdit(next) {
+  if (TREASURY_TEST_MODE) {
+    PointyScope.setJSON(TR_KEY, next);
+    if (JSON.stringify(PointyScope.getJSON(TR_KEY, null)) !== JSON.stringify(next)) return false;
+  } else if (!await PointyModuleCloud.save(next)) return false;
   S = next;
-  save();
-  try {
-    const saved = window.PointyScope ? window.PointyScope.getJSON(TR_KEY, null) : JSON.parse(localStorage.getItem(TR_KEY));
-    if (JSON.stringify(saved) === JSON.stringify(next)) return true;
-  } catch (_) {}
-  S = previous;
+  window.dispatchEvent(new CustomEvent('pointy-treasury-changed'));
+  window.dispatchEvent(new CustomEvent('coin-quest-state-changed'));
+  return true;
+}
+async function saveTreasuryChange(next) {
+  if (await persistTreasuryEdit(next)) return true;
+  toast(trText('ยังบันทึกไม่ได้ กรุณาตรวจข้อมูลบัญชีแล้วลองอีกครั้ง', 'Could not save. Check your account data and try again.'));
   return false;
 }
 function openExpenseForm(catId = '') {
@@ -676,7 +658,7 @@ function openExpenseForm(catId = '') {
     <button class="btn-primary" onclick="saveExpense()">${h(L.trLogExpense)}</button>
   </div>`);
 }
-function saveExpense(extra = {}) {
+async function saveExpense(extra = {}) {
   const L = st();
   let amount, date, note;
   const catId = document.getElementById('expense-cat')?.value;
@@ -686,12 +668,13 @@ function saveExpense(extra = {}) {
     date = PointyLogic.readField('expense-date', { type: 'date', month: S.month });
     note = PointyLogic.readField('expense-note', { type: 'text', label: 'รายละเอียด', max: 120, optional: true }) || L.trAddExpense;
   } catch (error) { toast(error.message); return; }
-  S.expenses.push({ id: truid(), catId, amount, note, date, ...extra });
-  S.stats = { ...(S.stats || {}), logged: (S.stats?.logged || 0) + 1, onTime: (S.stats?.onTime || 0) + (extra.onTime ? 1 : 0) };
+  const expenses = [...S.expenses, { id: truid(), catId, amount, note, date, ...extra }];
+  const stats = { ...S.stats, logged: (S.stats?.logged || 0) + 1, onTime: (S.stats?.onTime || 0) + (extra.onTime ? 1 : 0) };
+  if (!await saveTreasuryChange({ ...S, expenses, stats })) return;
   sectionState.set('wards',true);
   categoryState.add(catId);
   categoryFilter = 'all';
-  save(); closeModal(); toast(L.trLogged); render();
+  closeModal(); toast(L.trLogged); render();
 }
 const CATEGORY_GLYPHS = [
   ['🍜','food','อาหาร','Food'], ['🏠','home','บ้าน','Home'], ['🛵','car','เดินทาง','Transport'],
@@ -794,7 +777,7 @@ function categorySaveError(message) {
   const feedback=modal.querySelector('.cat-delete-confirm:not([hidden]) .tr-field-error') || document.getElementById('cat-save-error');
   feedback.textContent=message;feedback.hidden=false;
 }
-function saveCategory(id = '', starter) {
+async function saveCategory(id = '', starter) {
   const name=validateCategoryField('cat-name'), budget=validateCategoryField('cat-budget'), customMonster=validateCategoryField('cat-monster');
   if([name,budget,customMonster].includes(null)){modal.querySelector('[aria-invalid="true"]')?.focus();return;}
   const cat=S.categories.find(c=>c.id===id);
@@ -814,7 +797,7 @@ function saveCategory(id = '', starter) {
   const isFirst = !S.categories.length;
   const savedId = id || truid();
   const next={...S,categories:id?S.categories.map(c=>c.id===id?{...c,...data}:c):[...S.categories,{id:savedId,...data}]};
-  if(!persistTreasuryEdit(next)){categorySaveError(trText('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง ข้อมูลที่กรอกยังอยู่','Could not save. Your draft is still here; please try again.'));return;}
+  if(!await persistTreasuryEdit(next)){categorySaveError(trText('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง ข้อมูลที่กรอกยังอยู่','Could not save. Your draft is still here; please try again.'));return;}
   if (isFirst) {
     categoryState.add(savedId);
     modalReturnFocus = {action:'expense', id:savedId};
@@ -833,12 +816,12 @@ function confirmCategoryDeletion(id) {
   confirm.querySelector('[data-confirm-delete]').addEventListener('click',()=>deleteCategory(id));
   confirm.querySelector('[data-keep-category]').focus();
 }
-function deleteCategory(id) {
+async function deleteCategory(id) {
   if(!modal?.classList.contains('category-dialog')||modal.querySelector('.cat-delete-confirm').hidden)return;
   const fallback=S.categories.find(c=>c.id===modal.dataset.deleteFallback&&c.id!==id);
   if(S.categories.length<=1||!fallback||!S.categories.some(c=>c.id===id)){categorySaveError(trText('หมวดมีการเปลี่ยนแปลง กรุณาปิดและเปิดฟอร์มใหม่','Categories have changed. Close and reopen the form.'));return;}
   const next={...S,categories:S.categories.filter(c=>c.id!==id),expenses:S.expenses.map(e=>e.catId===id?{...e,catId:fallback.id}:e),bills:S.bills.map(b=>b.catId===id?{...b,catId:fallback.id}:b)};
-  if(!persistTreasuryEdit(next)){categorySaveError(trText('ลบหมวดไม่สำเร็จ กรุณาลองอีกครั้ง','Could not delete the category. Please try again.'));return;}
+  if(!await persistTreasuryEdit(next)){categorySaveError(trText('ลบหมวดไม่สำเร็จ กรุณาลองอีกครั้ง','Could not delete the category. Please try again.'));return;}
   modalReturnFocus={action:'category',id:''};closeModal();render();toast(trText('ลบหมวดและย้ายรายการแล้ว','Category deleted; entries moved'));
 }
 function openBillForm(id = '') {
@@ -854,7 +837,7 @@ function openBillForm(id = '') {
     <div class="ward-actions">${bill ? `<button class="btn-danger" onclick="deleteBill('${h(bill.id)}')">${h(L.trDelete)}</button>` : ''}<button class="btn-primary" onclick="saveBill('${h(bill?.id || '')}')">${h(L.trSave)}</button></div>
   </div>`);
 }
-function saveBill(id = '') {
+async function saveBill(id = '') {
   let data;
   try {
     const name = PointyLogic.readField('bill-name', { type: 'text', label: 'ชื่อบิล', max: 80 });
@@ -862,16 +845,16 @@ function saveBill(id = '') {
     if (!S.categories.some(c => c.id === catId)) throw new Error('เลือกหมวดของบิล / Choose a category');
     data = { name: { th: name, en: name }, amount: PointyLogic.readField('bill-amount', { label: 'ยอดบิล', min: .01 }), dueDay: PointyLogic.readField('bill-due', { label: 'วันครบกำหนด', min: 1, max: 31, decimals: 0 }), catId, glyph: document.getElementById('bill-glyph').value };
   } catch (error) { toast(error.message); return; }
-  if (id) S.bills = S.bills.map(b => b.id === id ? { ...b, ...data } : b);
-  else S.bills.push({ id: truid(), ...data });
+  const bills = id ? S.bills.map(b => b.id === id ? { ...b, ...data } : b) : [...S.bills, { id: truid(), ...data }];
+  if (!await saveTreasuryChange({ ...S, bills })) return;
   sectionState.set('bills',true);
-  save(); closeModal(); render();
+  closeModal(); render();
 }
-function deleteBill(id) {
-  S.bills = S.bills.filter(b => b.id !== id);
-  save(); closeModal(); render();
+async function deleteBill(id) {
+  if (!await saveTreasuryChange({ ...S, bills: S.bills.filter(b => b.id !== id) })) return;
+  closeModal(); render();
 }
-function payBill(id) {
+async function payBill(id) {
   const bill = S.bills.find(b => b.id === id);
   if (!bill || bill.archived || billPaidThisMonth(S, id)) return;
   try {
@@ -880,27 +863,34 @@ function payBill(id) {
     if (!S.categories.some(c => c.id === bill.catId)) throw new Error('แก้ไขหมวดของบิลก่อน / Edit the bill category first');
   } catch (error) { toast(error.message); return; }
   const due = billDueStatus(bill);
-  S.expenses.push({ id: truid(), catId: bill.catId, billId: bill.id, amount: bill.amount, note: bill.name?.[lang()] || bill.name?.en || '', date: localToday(), onTime: !(due && due.overdue) });
-  S.stats = { ...(S.stats || {}), logged: (S.stats?.logged || 0) + 1, onTime: (S.stats?.onTime || 0) + (!(due && due.overdue) ? 1 : 0) };
-  save(); toast(st().trPaid); render();
+  const onTime = !due?.overdue;
+  const expenses = [...S.expenses, { id: truid(), catId: bill.catId, billId: bill.id, amount: bill.amount, note: bill.name?.[lang()] || bill.name?.en || '', date: localToday(), onTime }];
+  const stats = { ...S.stats, logged: (S.stats?.logged || 0) + 1, onTime: (S.stats?.onTime || 0) + (onTime ? 1 : 0) };
+  if (!await saveTreasuryChange({ ...S, expenses, stats })) return;
+  toast(st().trPaid); render();
 }
-function closeMonth() {
+async function closeMonth() {
   if (!confirm(st().trCloseConfirm)) return;
   const spent = totalSpent(S);
   const won = spent <= Number(S.income || 0);
-  recordMonthClose(won, spent);
-  save(); toast(won ? st().trWon : st().trLost); render();
+  if (!await saveTreasuryChange(PointyLogic.treasuryClose(S))) return;
+  toast(won ? st().trWon : st().trLost); render();
 }
-function resetTreasury() {
+async function resetTreasury() {
   if (!confirm(st().trResetConfirm)) return;
-  S = blankTreasury();
+  if (!await saveTreasuryChange(blankTreasury())) return;
   viewedMonth = null;
   categoryFilter = 'all';
-  save(); render();
+  render();
 }
 
 window.billDueStatus = billDueStatus;
-document.getElementById('app').addEventListener('click', event => { const button = event.target.closest('[data-restore-bill]'); if (!button) return; S.bills = S.bills.map(b => b.id === button.dataset.restoreBill ? { ...b, archived: false } : b); save(); render(); });
+document.getElementById('app').addEventListener('click', async event => {
+  const button = event.target.closest('[data-restore-bill]');
+  if (!button) return;
+  const bills = S.bills.map(b => b.id === button.dataset.restoreBill ? { ...b, archived: false } : b);
+  if (await saveTreasuryChange({ ...S, bills })) render();
+});
 window.treasuryXp = treasuryXp;
 document.getElementById('app').addEventListener('change', event => {
   if (event.target.id === 'treasury-month') showMonth(event.target.value);
@@ -937,4 +927,4 @@ for (const breakpoint of [600,1024,1100]) matchMedia('(min-width: '+breakpoint+'
 
 setTheme(currentGlobalTheme('tavern'));
 render();
-window.PointyModuleCloud?.register({ key: TR_KEY, field: 'treasury', empty: () => ({ month: monthKey(new Date()), income: 0, keeper: {}, categories: [], bills: [], expenses: [], history: [], stats: {} }), apply: value => { S = normalizeTreasury(value); render(); } });
+window.PointyModuleCloud?.register({ field: 'treasury', empty: blankTreasury, apply: value => { S = normalizeTreasury(value); render(); } });

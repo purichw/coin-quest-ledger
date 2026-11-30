@@ -6,6 +6,9 @@ run the production frontend with Firebase transport fixtures; no production
 accounts or records were changed. The initial audit was local; the subsequent
 authorized release is tracked in [the chat release record](../release-chat-2026-10-14.md).
 
+This is the October audit record. For current loading modes and minimum
+duration, see [the web loading contract](../../PLAYER_DESIGN_SYSTEM.md).
+
 ## Findings and changes
 
 1. The original loader ended at `window.load`, which does not cover asynchronous

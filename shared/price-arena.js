@@ -1,4 +1,5 @@
 const STORE_KEY = 'pointy_compare_v2';
+const ARENA_TEST_MODE = new URLSearchParams(location.search).get('test') === '1';
 const ITEM_ICONS = window.ITEM_ICON_IDS || window.ITEM_ICONS || ["🥛","🧴","🍚","🍫","☕","🧻","🥤","🍜","🔋","💊","🧃","🍞"];
 const UNIT_GROUPS = PointyLogic.UNIT_GROUPS;
 const BASE_UNITS = ['ml', 'g', 'm', 'ชิ้น'];
@@ -36,19 +37,6 @@ const words = (th, en) => LANG === 'th' ? th : en;
 const arenaIcon = name => window.CoinQuestIcons?.(name) || '';
 let activeView = new URLSearchParams(location.search || '').get('view') === 'compare' ? 'compare' : 'home';
 
-function seed() {
-  return [
-    { id: uid(), name: "นมจืด UHT", icon: "🥛", baseUnit: "ml", offers: [
-      { id: uid(), merchant: "ร้านสะดวกซื้อ", price: 18, qty: 180, unit: "ml", buy: 1, free: 0 },
-      { id: uid(), merchant: "โลตัส", price: 42, qty: 1, unit: "l", buy: 1, free: 0 },
-      { id: uid(), merchant: "บิ๊กซี", price: 59, qty: 1.5, unit: "l", buy: 1, free: 0 }
-    ] },
-    { id: uid(), name: "ผงซักฟอก", icon: "🧴", baseUnit: "g", offers: [
-      { id: uid(), merchant: "ร้านใกล้บ้าน", price: 35, qty: 400, unit: "g", buy: 1, free: 0 },
-      { id: uid(), merchant: "แม็คโคร", price: 175, qty: 3, unit: "kg", buy: 1, free: 0 }
-    ] }
-  ];
-}
 function uid() { return "x" + Math.random().toString(36).slice(2, 9); }
 function h(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function q(s) { return JSON.stringify(String(s ?? '')).replace(/"/g, '&quot;'); }
@@ -145,23 +133,18 @@ function normalizeComparison(cmp) {
   return { ...normalized, icon: itemIconId(normalized.icon) };
 }
 function loadState() {
-  try {
-    const raw = window.PointyScope
-      ? JSON.stringify(window.PointyScope.getJSON(STORE_KEY, null))
-      : localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const data = JSON.parse(raw);
-      if (Array.isArray(data)) return data.map(normalizeComparison);
-    }
-  } catch (e) {}
-  return seed().map(normalizeComparison);
+  const data = ARENA_TEST_MODE ? PointyScope.getJSON(STORE_KEY, []) : [];
+  return Array.isArray(data) ? data.map(normalizeComparison) : [];
 }
-function saveState() {
-  try {
-    if (window.PointyScope) window.PointyScope.setJSON(STORE_KEY, comparisons);
-    else localStorage.setItem(STORE_KEY, JSON.stringify(comparisons));
-  } catch (e) {}
+async function saveState(next) {
+  if (ARENA_TEST_MODE) PointyScope.setJSON(STORE_KEY, next);
+  else if (!await PointyModuleCloud.save(next)) {
+    toast(words('ยังบันทึกไม่ได้ กรุณาตรวจข้อมูลบัญชีแล้วลองอีกครั้ง', 'Could not save. Check your account data and try again.'));
+    return false;
+  }
+  comparisons = next;
   window.dispatchEvent(new CustomEvent('coin-quest-state-changed'));
+  return true;
 }
 function normalizedOffer(offer, cmp) { return PointyLogic.normalizedOffer(offer, cmp, { unitGroups: UNIT_GROUPS, unitAlias: UNIT_ALIAS }); }
 function perUnit(o, cmp) { return normalizedOffer(o, cmp).pu; }
@@ -409,7 +392,7 @@ function renderProductForm() {
       <div class="form-actions"><button type="button" class="btn-ghost" onclick="closeArenaDialog()">${words('ยกเลิก', 'Cancel')}</button><button class="btn-primary" type="submit">${editProductId ? words('บันทึกสินค้า', 'Save product') : words('เพิ่มสินค้า', 'Add product')}</button></div>
     </form>`;
 }
-function addComparison() {
+async function addComparison() {
   let name;
   try { name = PointyLogic.readField('new-name', { type: 'text', label: 'ชื่อสินค้า', max: 80 }); }
   catch (error) { toast(error.message); return; }
@@ -418,19 +401,24 @@ function addComparison() {
   const group = groupOf(unit) || UNIT_GROUPS[0];
   const id = editProductId || uid();
   const editing = !!editProductId;
-  if (editing) comparisons = comparisons.map(c => c.id === id ? { ...c, name, baseUnit: c.offers.length ? c.baseUnit : group.base, icon: itemIconId(draftIcon) } : c);
-  else comparisons.unshift({ id, name, baseUnit: group.base, icon: itemIconId(draftIcon), offers: [] });
-  arenaFilter = 'active'; arenaQuery = ''; saveState(); closeArenaDialog(); render();
+  const next = editing
+    ? comparisons.map(c => c.id === id ? { ...c, name, baseUnit: c.offers.length ? c.baseUnit : group.base, icon: itemIconId(draftIcon) } : c)
+    : [{ id, name, baseUnit: group.base, icon: itemIconId(draftIcon), offers: [] }, ...comparisons];
+  if (!await saveState(next)) return;
+  arenaFilter = 'active'; arenaQuery = ''; closeArenaDialog(); render();
   if (!editing) openOffers(id);
 }
-function deleteComparison(id) {
-  comparisons = comparisons.map(c => c.id === id ? { ...c, archived: true } : c);
-  saveState(); render(); toast(words('เก็บสินค้าแล้ว · นำกลับมาได้ในแท็บเก็บแล้ว', 'Product archived. Restore it from Archived.'));
+async function deleteComparison(id) {
+  if (!await saveState(comparisons.map(c => c.id === id ? { ...c, archived: true } : c))) return;
+  render(); toast(words('เก็บสินค้าแล้ว · นำกลับมาได้ในแท็บเก็บแล้ว', 'Product archived. Restore it from Archived.'));
 }
-function restoreComparison(id) { comparisons = comparisons.map(c => c.id === id ? { ...c, archived: false } : c); saveState(); render(); }
-function deleteOffer(cid, oid) {
-  comparisons = comparisons.map(c => c.id === cid ? { ...c, offers: c.offers.filter(o => o.id !== oid) } : c);
-  saveState(); closeArenaDialog(); render(); focusProduct(cid); toast(words('ลบตัวเลือกแล้ว', 'Offer removed'));
+async function restoreComparison(id) {
+  if (await saveState(comparisons.map(c => c.id === id ? { ...c, archived: false } : c))) render();
+}
+async function deleteOffer(cid, oid) {
+  const next = comparisons.map(c => c.id === cid ? { ...c, offers: c.offers.filter(o => o.id !== oid) } : c);
+  if (!await saveState(next)) return;
+  closeArenaDialog(); render(); focusProduct(cid); toast(words('ลบตัวเลือกแล้ว', 'Offer removed'));
 }
 function updateDraft(cid, idx, field, value) {
   const cmp = comparisons.find(c => c.id === cid);
@@ -491,7 +479,7 @@ function deleteDraftSlot(cid) {
   slots.pop();
   render();
 }
-function saveDraftOffers(cid) {
+async function saveDraftOffers(cid) {
   const cmp = comparisons.find(c => c.id === cid);
   const slots = ensureDrafts(cid);
   if (!cmp) return;
@@ -499,9 +487,10 @@ function saveDraftOffers(cid) {
   try { offers = slots.filter(draftTouched).map(s => ({ ...checkedDraft(s, cmp), id: editOfferId || uid() })).map(o => ({ ...o, merchant: optionLabel(o) })); }
   catch (error) { toast(error.message); updateDraftState(cid); return; }
   if (!offers.length) { toast(t('err_no_complete_offer')); return; }
-  comparisons = comparisons.map(c => c.id === cid ? { ...c, offers: editOfferId ? c.offers.map(o => o.id === editOfferId ? { ...o, ...offers[0] } : o) : [...(c.offers || []), ...offers] } : c);
+  const next = comparisons.map(c => c.id === cid ? { ...c, offers: editOfferId ? c.offers.map(o => o.id === editOfferId ? { ...o, ...offers[0] } : o) : [...(c.offers || []), ...offers] } : c);
+  if (!await saveState(next)) return;
   draftSlots[cid] = [defaultDraft(cmp), defaultDraft(cmp)];
-  saveState(); closeArenaDialog(); render(); focusProduct(cid); toast(t('offers_saved', { n: offers.length }));
+  closeArenaDialog(); render(); focusProduct(cid); toast(t('offers_saved', { n: offers.length }));
 }
 function focusProduct(id) { document.querySelector(`[data-product-id="${CSS.escape(id)}"] .card-menu summary`)?.focus({ preventScroll: true }); }
 function openProduct(id = null, starterId = null) {

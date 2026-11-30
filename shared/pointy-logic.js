@@ -68,16 +68,6 @@
     tax: { th: 'หนี้ภาษี', en: 'Tax debt', glyph: '🧾', hue: 45, minPay: 3000 },
     other: { th: 'หนี้อื่น ๆ', en: 'Other debt', glyph: '⛓️', hue: 300, minPay: 0 }
   };
-  PointyLogic.SEED_DEBT = {
-    slayer: { name: 'Hero', characterId: '', class: 'dragoon', gender: 'male', skin: '' },
-    dragons: [
-      { id: 'd1', name: { th: 'บัตรเครดิต', en: 'Credit card' }, type: 'card', original: 72000, balance: 58000, apr: 22, payment: 3000, interestMode: 'compound', payMode: 'monthly', log: [], slain: false, slainAt: null },
-      { id: 'd2', name: { th: 'สินเชื่อรถยนต์', en: 'Auto loan' }, type: 'autoloan', original: 540000, balance: 312000, apr: 3.5, payment: 9600, interestMode: 'simple', payMode: 'monthly', log: [], slain: false, slainAt: null },
-      { id: 'd3', name: { th: 'กยศ. เงินกู้เรียน', en: 'Student loan' }, type: 'student', original: 180000, balance: 124000, apr: 1, payment: 2000, interestMode: 'compound', payMode: 'monthly', log: [], slain: false, slainAt: null },
-      { id: 'd4', name: { th: 'ยืมเพื่อน', en: 'Borrowed from a friend' }, type: 'other', original: 8000, balance: 8000, apr: 0, payment: 0, interestMode: 'compound', payMode: 'adhoc', log: [], slain: false, slainAt: null }
-    ],
-    art: {}
-  };
 
   function hashOf(name) {
     let x = 0;
@@ -649,12 +639,11 @@
   }
 
   function normalizeDebtState(data = {}) {
-    const seed = PointyLogic.SEED_DEBT;
     const slayer = {
-      ...seed.slayer,
+      name: 'Hero', characterId: '', class: 'dragoon', gender: 'male', skin: '',
       ...(data.slayer || {})
     };
-    const dragons = Array.isArray(data.dragons) ? data.dragons : seed.dragons;
+    const dragons = Array.isArray(data.dragons) ? data.dragons : [];
     const legacyAccruedAt = Number(data.lastAccrued) || Date.now();
     return {
       ...data,

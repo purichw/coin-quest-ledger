@@ -138,7 +138,7 @@ test('Drawer backup exports safe data and validates, cancels and restores import
   async function restoreWithDecision(decision) {
     const handled = page.waitForEvent('dialog').then(async dialog => {
       expect(dialog.type()).toBe('confirm');
-      expect(dialog.message()).toContain('กู้คืนไฟล์นี้');
+      expect(dialog.message()).toContain('นำภาษาและธีมจากไฟล์นี้');
       await dialog[decision]();
     });
     await input.setInputFiles({ name: 'restore.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(valid)) });

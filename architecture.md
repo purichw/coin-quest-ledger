@@ -70,7 +70,7 @@ Do not preview app pages with `file://`. Pages use absolute paths such as `/shar
 
 - Files: `debt/index.html`, `debt/app.js`
 - Route: `/debt/`
-- Debt payoff game/tool using account-scoped `localStorage` with the owner Firestore bridge in `shared/module-cloud.js`.
+- Debt payoff game/tool using the owner's Firestore module through `shared/module-cloud.js`.
 - Shares theme, profile hub, mobile shell, and character registry concepts.
 - Uses daily interest accrual for the live ledger: each dragon tracks
   `interestAccruedAt`; strikes accrue interest to the payment date before
@@ -81,7 +81,7 @@ Do not preview app pages with `file://`. Pages use absolute paths such as `/shar
 
 - Files: `treasury/index.html`, `treasury/app.js`, `treasury/design.css`
 - Route: `/treasury/`
-- Treasury ledger/tool using account-scoped `localStorage` with the owner Firestore bridge in `shared/module-cloud.js`.
+- Treasury ledger/tool using the owner's Firestore module through `shared/module-cloud.js`.
 - Reference-led Treasury layout (13 October): illustrated monthly overview, three-column budget cards on desktop, compact tablet rows, and phone disclosures for budgets/forecast/bills/history. Decorative assets live in `assets/treasury-reference/`.
 - Month navigation reads saved history without mutating the active month. Historical entries lacking expense snapshots show their saved totals only. Current-month income/category/expense/bill contracts and cloud schema remain unchanged; clearing a vault now returns an empty ledger instead of sample records.
 - Scoped visual/interaction evidence and asset provenance: `docs/treasury-redesign-2026-10-13/`; E2E owner: `tests/e2e/treasury.spec.mjs`.
@@ -136,7 +136,7 @@ financial/data services below remain authoritative. See
 - `mobile/src/ledger/`: transactional Party Ledger, invitations, campaigns and file workflows.
 - `mobile/src/modules/`: Debt Dragon, Treasury, Price Arena and backup/restore.
 - `mobile/src/domain/canon.ts` imports `shared/pointy-logic.js` directly; no native-only financial or XP formula fork.
-- Both clients share account/character/trip records and owner-scoped `playerModules/{uid}`. The new web bridge preserves legacy browser drafts with an explicit conflict choice and backups.
+- Both clients share account/character/trip records and owner-scoped `playerModules/{uid}`. Web gameplay reads this document from the server and confirms explicit edits in a transaction.
 - Development-only local QA uses a separately named Firebase app and
   `demo-coin-quest` Auth/Firestore emulators. Its recovery API call is disabled;
   Release rejects the QA flag and the signed-build wrapper forces production
@@ -158,14 +158,15 @@ financial/data services below remain authoritative. See
 - `shared/profile-auth.js`: username normalization, internal `@coinquest.local` email formatting, account login keys, and blocked account status helpers.
 - `shared/profile-cloud.js`: Firebase Auth/Firestore/server timestamp access boundary for profile code.
 - `shared/profile-recovery.js`: Recovery ID generation and hashing helpers.
-- `shared/profile-backup.js`: profile drawer export/restore helpers for local Coin Quest data.
+- `shared/profile-backup.js`: account-tagged language and theme export/restore.
 - `shared/profile-login.js`: Sign In/Sign Up and recovery reset form renderers.
 - `shared/profile-character-create.js`: one-time Character Creation card and hero picker renderer.
 - `shared/profile-drawer.js`: profile drawer recovery/account block renderers.
 - `shared/profile-reminders.js`: reminder overlay renderer.
 - `shared/profile-tour.js`: Welcome Tour step data and renderer.
 - `shared/mobile-shell.js` / `.css`: phone-only hamburger drawer and bottom tab bar for Home/Compare, Split, Debt, Prices, and Treasury. Tablet/touch remains CSS-only in each surface plus shared profile CSS.
-- `shared/first-load.js` / `.css`: first-load splash.
+- `shared/first-load.js` / `.css`: illustrated entry scene, navigation skeleton
+  and readiness holds. See `PLAYER_DESIGN_SYSTEM.md` for mode and timing.
 - `shared/cloudinary-assets.js` and `shared/asset-urls.js`: production asset URL resolution.
   Production `?test=1` uses manifest-backed assets; local assets are forced only
   on localhost/private hosts or explicit `?assets=local`. The tiny
@@ -209,7 +210,7 @@ Normal mode:
 - `userIds/{userId}`: low-detail public User ID reservation used for collision
   checks without querying private `users/{uid}` records.
 - `characters/{id}`: character records.
-- `playerModules/{uid}`: owner-scoped shared state for Debt Dragon, Treasury, and Compare; web connection uses `shared/module-cloud.js` with conflict detection and local backups.
+- `playerModules/{uid}`: owner-scoped shared state for Debt Dragon, Treasury, and Compare. The web bridge loads the latest account data if a transaction finds a newer version.
 - `adminRevisions/{id}`: Super Admin publish logs.
 - `users/{uid}/boardInvites/{inviteId}`: pending/responded board invites for real-character additions.
 
@@ -228,13 +229,13 @@ firestore:rules --project pointy-personal-toolkit`.
 Local/test mode:
 
 - `sessionStorage.pointy_test_trip_*`: test trip fixtures.
-- `localStorage.<module-key>::<account-scope>`: signed-in account progress/cache for profile streaks, character registry fallback, trip snapshots, Debt Dragon, Treasury, Compare, and the last opened trip. Unsuffixed legacy keys are still read only where required for guest/test compatibility.
+- `localStorage.<module-key>::<account-scope>`: account-scoped browser cache for profile streaks, character registry, trip snapshots, and the last opened trip. The startup scope helper removes legacy data keys for Debt Dragon, Treasury, and Compare.
 - `localStorage.pointy_character_registry_v1`: legacy local character registry/cache for guest/test compatibility; signed-in accounts use the scoped variant.
 - `localStorage.pointy_auth_v1`: local mirror of current auth account, including selected/created character. It is authoritative only in explicit `?test=1` regression mode; production rehydrates from Firebase Auth/Firestore.
 - `localStorage.pointy_accounts_v1`: local Sign Up registry for `?test=1` regression mode only.
 - `localStorage.pointy_theme`: global theme source of truth.
 - `localStorage.coin_quest_ui_v1.theme`: compatibility mirror for older/shared UI.
-- Module-specific local stores exist for Debt Dragon, Treasury, Price Arena, drafts, and settings.
+- Explicit `?test=1` runs use browser fixtures for the three game modules. Browser preferences store language, theme, and visual effects.
 
 Persistence changes require careful migration thinking and targeted tests at minimum.
 

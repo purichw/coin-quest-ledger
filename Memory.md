@@ -1,6 +1,27 @@
 # Memory: Coin Quest Ledger
 
-Last updated: 2026-10-17
+Last updated: 2026-12-01
+
+## Web loading and account data — 2026-12-01
+
+- A first visit in a new tab, a browser reload from any URL, and a move between
+  two games use the shared loading scene. The scene runs at least three seconds.
+  Progress advances below 100% until the destination is ready. Other in-site
+  navigation uses a page skeleton with no minimum delay. See
+  [the loading contract](PLAYER_DESIGN_SYSTEM.md).
+- Debt Dragon, Treasury and Price Arena load from the signed-in account's
+  `playerModules/{uid}`. Wait for the server to confirm an edit before showing
+  success. A stale edit brings in the current server state for review. Legacy
+  web game records and backups are cleared from the browser, and new accounts
+  start empty. Language and theme remain browser preferences.
+- Live user data comes from the account. Content owned by a CMS uses its
+  published source. If there is no published content, use an appropriate empty
+  state or omit the optional surface. Examples belong in test fixtures or in
+  explicitly labeled guides.
+- [Web BRD/FRD v0.3](https://docs.google.com/document/d/15Ajk4sxiem7NDRuIa7MzrXI_QD4VjFZIR_bczmjiv74/edit?tab=t.0)
+  and [Test Cases v0.3](https://docs.google.com/spreadsheets/d/1-YN5AuWdmxpvdIE9s42wg13TEoHUOOElGTLu2RKe5xg/edit?gid=0#gid=0)
+  record CHG-004. Use the Change Log and Test Results for the requirement and
+  execution history.
 
 ## Financial audit and repayment policy — 2026-10-17
 
@@ -259,17 +280,15 @@ The original Claude Design project was accidentally deleted and Claude said it c
 
 ## Current App Shape
 
-The app is no-build static HTML/CSS/JS. Party entry lives in `trip/entry.*`, board presentation in `trip/board.*`, settings in `trip/settings.*`, and state/rendering in `trip/app.js` with `trip/trip-utils.js`. `?id=` opens a board; without it the route shows the entry/create/join screen. Firebase compat loads from CDN. Local drafts are account-scoped; retain the current persistence implementation and debounce.
+The app serves static HTML/CSS/JS. Party entry lives in `trip/entry.*`, board presentation in `trip/board.*`, settings in `trip/settings.*`, and state/rendering in `trip/app.js` with `trip/trip-utils.js`. `?id=` opens a board. Without it the route shows the entry/create/join screen. Party board data uses the Party Ledger API. Firebase compat loads from the CDN.
 
 `trip/app.js` owns the shell event delegation and the expense-entry dynamic controls. Some dynamic hero/admin/overlay renderers still use inline handlers; do not rewrite all of them casually unless doing a focused refactor with full tests.
 
 2026-07-14 refactor note: `trip/trip-utils.js` and `admin/admin-utils.js` are the first large-file extraction slice. They intentionally hold small browser-global helpers only; stateful rendering, persistence, and event handlers still live in the page app files. The E2E suite now imports common helpers from `tests/e2e/helpers/coin-quest-helpers.mjs`, and `scripts/check-inline-scripts.mjs` checks that helper module syntax as part of `npm run test:syntax`.
 
-Player web navigation follows `PLAYER_DESIGN_SYSTEM.md` and the shared navigation
-owners listed above. The October design supersedes June phone topbars, labels,
-per-page tablet headers and small first-load styling. Page entry stays behind the
-shared eye until required CSS, route content and media are ready; in-page loads
-use local skeletons. Native has a separate shell and must follow its own docs.
+Player web navigation and entry states follow `PLAYER_DESIGN_SYSTEM.md`.
+`shared/first-load.js` owns the illustrated scene and page skeleton. In-page
+loads use feedback in the affected region. Native has a separate shell.
 
 2026-06-30 Party Ledger character/invite/settlement note: adding a real "other hero" while signed in is Character-ID-only and must resolve an existing character record. It must not show or validate "Other hero's name", must not generate a new Character ID from arbitrary input, and duplicate visible names are allowed. The action is `Invite`, not `Confirm Character`; the board admin confirms the invite, then the target account receives a Reminders notification and can Accept or Decline within 24 hours. Decline requires confirmation. A direct party invite link can join immediately, but unauthenticated users must be sent to login first. The alternate path is "Add Guest": user enters a display name and chooses class/gender/skin, but no real Character ID or character registry record is created. Guest participants are flagged in `guestHeroes` and omitted from Character XP/registry sync. Settlement must use pairwise per-expense obligations with reciprocal pair netting, not global creditor/debtor rerouting; the known regression case is `PPP -> Pointy ฿1,000`, `PPP -> PP ฿333.33`, and `PP -> Pointy ฿666.67`. Web and native/mobile logic should stay in parity for this calculation. See `INVITES_AND_GUESTS.md`.
 
@@ -284,9 +303,9 @@ button dimensions or retired browser tool names are not current requirements.
   mirror or built-in fixture fallback. Username login uses the internal
   `@coinquest.local` mapping. One account has one active Character; account
   creation/recovery details live in `ACCOUNT_MANAGEMENT_IMPLEMENTATION.md`.
-- Signed-in drafts/progression are account-scoped via `shared/account-scope.js`.
-  Web/native share Firebase identity and finance contracts; see `data-contracts.md`
-  and `NATIVE_WEB_PARITY.md` before changing sync or persistence.
+- Profile caches are account-scoped via `shared/account-scope.js`. The three
+  single-player finance games keep their confirmed web state in memory for the
+  active account. See `data-contracts.md` before changing persistence.
 - Debt Dragon accrues daily interest before payments using `interestAccruedAt`;
   the long-range payoff forecast is a monthly approximation.
 - Recovery hashes are owner-scoped, raw codes are one-time/local reveals, and

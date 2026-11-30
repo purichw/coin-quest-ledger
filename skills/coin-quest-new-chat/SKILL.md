@@ -11,8 +11,8 @@ not authorization to start another chat or publish changes.
 
 ## Workflow
 
-1. Use the current task's Coin Quest checkout/worktree. The primary fallback is
-   `/Users/point/toolbox`; do not leave a selected checkout merely to use it.
+1. Use the current task's Coin Quest checkout/worktree. If one is not selected,
+   verify the local checkout listed in the reference before using it.
 2. Run `git status --short --branch` in that checkout before edits. Preserve
    uncommitted work and distinguish local source, pushed source and production.
 3. Read the shared starter shape at
@@ -36,10 +36,14 @@ not authorization to start another chat or publish changes.
   production records without authorization for that scope in the current task.
   Historical release notes and old user approvals do not authorize a new action.
 - Website and native share Firebase identity, ledger and finance contracts.
-  Preserve storage keys, ownership, one-account/one-active-character identity,
-  pairwise settlements, XP/Reputation separation and explicit sync/conflicts.
-  Read domain docs before changing those contracts; never substitute static
-  finance data or treat browser fixtures as live account proof.
+  Preserve ownership, one-account/one-active-character identity, pairwise
+  settlements and XP/Reputation separation. For web finance, use confirmed
+  account data and the current storage contracts in `data-contracts.md`.
+  Use published CMS data for surfaces the CMS owns. Treat browser fixtures
+  as test evidence.
+- For web requirements, use the linked BRD/FRD and Test Cases in the reference.
+  Keep Decisions and traceability current when behavior changes. Append actual
+  executions with their fixture and revision so earlier results remain available.
 - Native is a player-only Expo app, not a WebView or native Admin. Read
   `mobile/AGENTS.md`, `mobile/README.md` and `mobile/IOS_BUILD_NOTES.md` for native
   work. Accept affected flows only with the own binary on an actual Simulator;

@@ -105,18 +105,17 @@ and what must be verified before native work continues.
 | `characters/{id}` | yes | created/edited/read on Simulator and web | active character, owner UID, XP and class/skin |
 | `trips/{id}` | yes | actual create/edit/import/campaign round trips | same five split modes, payer obligations and settlement records |
 | `users/{uid}/boardInvites` | web player | implemented; contract tests and native reminders | 24-hour invite lifecycle; live two-account delivery not exercised |
-| `playerModules/{uid}` | deployed cloud bridge | actual Debt/Treasury/Compare round trips | owner-scoped records, preserved legacy browser drafts and conflict protection |
+| `playerModules/{uid}` | server reads and confirmed writes through the web bridge | actual Debt/Treasury/Compare round trips | owner-scoped records and conflict protection |
 
 ## Intentional Differences
 
-- Web keeps account-scoped localStorage drafts/caches and connects through
-  `shared/module-cloud.js` to `playerModules/{uid}`. Differing unsynced local data
-  requires an explicit choice, with backups. Native writes the same owner record.
-- Cross-device changes load on connection/refresh. This is not realtime sync or
-  a native offline write queue. Conflicting writes fail visibly and need reload.
-- Successful web loads/saves run without a persistent sync banner. Reload the
-  page to fetch changes from another device; connection failures offer retry,
-  and conflicting drafts still require a choice and backup before replacement.
+- Web loads the active account's `playerModules/{uid}` through
+  `shared/module-cloud.js` and keeps confirmed data in memory. Native writes the
+  same owner record.
+- Both clients fetch cross-device changes when connecting or refreshing. The
+  web displays a retry on connection failure and loads the newer account data
+  when a concurrent change blocks a save. Native conflict behavior follows its
+  existing reload flow.
 - Web uses Firebase compat SDK from script tags.
 - Native uses the Firebase modular SDK and fresh owner/lifecycle reads before writes.
 - Web uses shared browser globals such as `PointyLogic`.

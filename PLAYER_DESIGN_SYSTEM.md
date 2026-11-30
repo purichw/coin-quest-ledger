@@ -67,17 +67,18 @@ Fonts remain Mitr, IBM Plex Sans Thai and Chakra Petch for their existing roles.
   Character creation retains its existing variant. Do not add mock Google/Apple
   buttons or a cosmetic remember-me checkbox: social providers are not enabled
   and the current auth contract already remembers sign-in.
-- Every page entry (including Admin and repeat visits) uses the single eye
-  scene in `shared/first-load.js` / `first-load.css`. The early HTML guard hides
-  content until applicable CSS, fonts, rendered images/backgrounds/border artwork and initial
-  account/route data have settled. Data owners register `CoinQuestLoading.begin()`
-  before starting asynchronous work and release it in `finally`. Failed assets
-  keep the scene with a reload action; never bypass into an unfinished page.
-- Home/Price Arena route changes (including browser Back/Forward) explicitly use
-  `CoinQuestLoading.navigate(render)` to prepare their new page before reveal.
-  This is the same gate, without an artificial minimum wait on repeat visits.
-- Once a page is ready, the eye never reappears for drawers, in-page tabs, refreshes
-  or form submissions. Pending lists use the shared `CoinQuestLoading.skeleton()`
+- A new tab, a browser reload, or a move between two different games uses the
+  eye scene in `shared/first-load.js` / `first-load.css`. The progress estimate
+  continues below 100% until three seconds have elapsed and the destination is
+  ready. Other internal navigations use the shared page skeleton for the time
+  needed to prepare the destination, including Home/Price Arena page changes
+  via `CoinQuestLoading.navigate(render)`.
+- The shared entry guard waits for applicable styles, fonts, rendered artwork
+  and initial data in both modes. Data owners register `CoinQuestLoading.begin()`
+  before starting work and release it in `finally`. Failed assets keep the
+  destination covered and offer a reload.
+- Drawers, in-page tabs and form submissions use local feedback.
+  Pending lists use the shared `CoinQuestLoading.skeleton()`
   in their own region, with accessible busy status and reduced-motion support.
   Keep errors/retry distinct from empty states; preserve form action feedback.
   Do not add a second account loader or standalone loading-text placeholder.

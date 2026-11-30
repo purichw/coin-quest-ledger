@@ -1,6 +1,6 @@
 # Project Structure Guide
 
-Last updated: 2026-10-16
+Last updated: 2026-12-01
 
 ## Purpose
 
@@ -16,6 +16,9 @@ Use `ADMIN_PORTAL_IMPLEMENTATION.md` for live `/admin/` behavior, `SECURITY_AND_
 for access control, `TESTING_MATRIX.md` for verification, `DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md`
 for release flow, and `NATIVE_WEB_PARITY.md` for native/web parity.
 Use `REFACTOR_READINESS_AUDIT.md` before any broad extraction or module split.
+Use [Web BRD/FRD](https://docs.google.com/document/d/15Ajk4sxiem7NDRuIa7MzrXI_QD4VjFZIR_bczmjiv74/edit?tab=t.0)
+and [Test Cases](https://docs.google.com/spreadsheets/d/1-YN5AuWdmxpvdIE9s42wg13TEoHUOOElGTLu2RKe5xg/edit?gid=0#gid=0)
+for confirmed requirements, acceptance criteria and execution history.
 
 ## Root Files
 
@@ -100,7 +103,11 @@ Use `REFACTOR_READINESS_AUDIT.md` before any broad extraction or module split.
 - `shared/profile-reminders.js`: Reminders overlay renderer.
 - `shared/profile-drawer.js`: profile drawer blocks.
 - `shared/profile-recovery.js`: Recovery ID generation and hashing.
-- `shared/profile-backup.js`: local data export/restore helpers.
+- `shared/profile-backup.js`: account-tagged language/theme export and restore.
+- `shared/module-cloud.js`: server reads and confirmed writes to the active
+  account's `playerModules/{uid}` for Debt Dragon, Treasury and Price Arena.
+  `shared/account-scope.js` scopes remaining profile caches and clears retired
+  browser game keys.
 - `shared/profile-tour.js`: five-step illustrated Welcome Tour renderer. Local art
   lives in `assets/tour/`; responsive styles and lifecycle remain in
   `profile-hub.css` / `profile-hub.js`. See `docs/welcome-tour-redesign-2026-10-13/`.
@@ -110,12 +117,11 @@ Use `REFACTOR_READINESS_AUDIT.md` before any broad extraction or module split.
   quick actions. `shared/quest-icons.js` owns the monochrome navigation SVG set;
   `assets/home-reference/` holds the generated banner and module illustrations.
 - `shared/profile-hub.css`: shared profile/auth/reminder/tour styling.
-- `shared/first-load.js`, `shared/first-load.css`: shared illustrated loading scene
-  for Home/Compare, Split, Debt, Treasury and Character. One renderer owns the
-  markup, page-preparation progress, responsive tips, reduced motion, focus
-  handoff and slow-load exit. Art: `assets/loading-reference/night-quest.webp`.
-  Reference, lifecycle contract and browser evidence:
-  `docs/loading-redesign-2026-10-13/`.
+- `shared/first-load.js`, `shared/first-load.css`: shared entry scene and
+  skeleton for web routes. The loading mode depends on how the player arrived.
+  The gate owns progress, readiness, focus handoff and retry. See
+  `PLAYER_DESIGN_SYSTEM.md` for the current contract and
+  `docs/loading-redesign-2026-10-13/` for artwork provenance.
 - `shared/asset-urls.js`, `shared/cloudinary-assets.js`: asset URL resolution.
   Production and test routes default to deployed same-origin art. Explicit
   `?assets=cloud` uses the legacy CDN manifest for availability diagnostics.

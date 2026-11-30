@@ -1,5 +1,8 @@
 /* Shared page-entry loading scene. All decoration stays behind the live progress. */
 html.first-load-open { overflow: hidden; }
+html.first-load-boot, html.first-load-boot body { background-color: var(--first-load-backdrop, #10101e) !important; }
+html[data-first-load-mode="skeleton"] { --first-load-backdrop: var(--bg, #f2e7d0); }
+html[data-theme="dungeon"][data-first-load-mode="skeleton"] { --first-load-backdrop: var(--bg, #211b25); }
 html.first-load-boot body > :not([data-first-load]) { opacity: 0 !important; pointer-events: none !important; }
 .cq-skeleton { width: 100%; display: grid; gap: 12px; padding: 12px 0; }
 .cq-skeleton-row { display: flex; align-items: center; gap: 12px; min-height: 54px; }
@@ -35,6 +38,90 @@ html.first-load-boot body > :not([data-first-load]) { opacity: 0 !important; poi
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
+}
+.first-load--skeleton {
+  --first-load-paper: var(--panel, #fcf6ea);
+  --first-load-edge: var(--border, #dfcba4);
+  --first-load-ink: var(--ink, #392b20);
+  overflow: auto;
+  background: var(--first-load-backdrop);
+  color: var(--first-load-ink);
+  transition: none;
+}
+[data-theme="dungeon"] .first-load--skeleton {
+  --first-load-paper: var(--panel, #2e2635);
+  --first-load-edge: var(--border, #514456);
+  --first-load-ink: var(--ink, #f1e3ca);
+}
+.first-load.first-load--skeleton::before, .first-load.first-load--skeleton::after { content: none; }
+.first-load-skeleton-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 58px;
+  padding: max(10px, env(safe-area-inset-top)) max(4%, env(safe-area-inset-right)) 10px max(4%, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--first-load-edge);
+  background: var(--first-load-paper);
+}
+.first-load-skeleton-header span { display: flex; gap: 8px; }
+.first-load-skeleton-header i, .first-load-skeleton-hero i {
+  display: block;
+  border-radius: 8px;
+  background: var(--first-load-edge);
+  opacity: .6;
+  animation: cq-skeleton-pulse 1.4s ease-in-out infinite alternate;
+}
+.first-load-skeleton-header > i { width: min(176px, 40%); height: 16px; }
+.first-load-skeleton-header span i { width: clamp(26px, 7vw, 60px); height: 24px; }
+.first-load-skeleton-page {
+  display: grid;
+  gap: clamp(10px, 2.2vh, 22px);
+  width: min(100%, 1260px);
+  margin-inline: auto;
+  padding: clamp(12px, 3vh, 28px) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.first-load-skeleton-hero, .first-load-skeleton-panels > .cq-skeleton {
+  border: 1px solid var(--first-load-edge);
+  border-radius: 14px;
+  background: var(--first-load-paper);
+}
+.first-load-skeleton-hero {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  min-height: clamp(80px, 24vh, 202px);
+}
+.first-load-skeleton-hero i { width: clamp(120px, 34vw, 320px); height: 18px; }
+.first-load-skeleton-hero i + i { width: 74%; height: 11px; }
+.first-load-skeleton-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: inherit;
+}
+.first-load-skeleton-panels > .cq-skeleton { padding: clamp(12px, 2vw, 22px); }
+.first-load-skeleton-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.first-load-skeleton-feedback[hidden] { display: none; }
+.first-load-skeleton-feedback p { margin: 0; }
+.first-load-skeleton-feedback .first-load-continue {
+  position: static;
+  border-color: var(--first-load-edge);
+  background: var(--first-load-paper);
+  color: var(--first-load-ink);
+}
+@media (max-width: 680px) {
+  .first-load-skeleton-panels { grid-template-columns: 1fr; }
+}
+@media (max-height: 460px) {
+  .first-load-skeleton-header { min-height: 44px; }
+  .first-load-skeleton-panels .cq-skeleton-row:nth-child(n+2) { display: none; }
 }
 .first-load:focus { outline: none; }
 .first-load-scene {
@@ -197,7 +284,7 @@ html.first-load-boot body > :not([data-first-load]) { opacity: 0 !important; poi
   border-radius: inherit;
   background: linear-gradient(90deg, #b78542, #ecc259 50%, #fff0aa);
   box-shadow: 0 0 15px #f9c96e66;
-  transition: width .3s ease;
+  transition: width .16s linear;
 }
 .first-load-meta {
   display: flex;
