@@ -85,10 +85,10 @@ Native source checks do not replace the Simulator gate in `mobile/AGENTS.md`.
    and native contracts. The focused suite runs the selected Playwright specs
    in one job.
 3. **Deploy current main.** A main push releases after every selected job
-   succeeds. The deploy job checks the current branch tip, sends sources to
-   Vercel for the production build and verifies the canonical URL points to the
-   returned deployment. Production jobs queue one at a time and skip revisions
-   superseded while waiting.
+   succeeds. The deploy job checks the current branch tip, builds in GitHub
+   Actions, uploads the prebuilt output to Vercel and verifies the canonical URL
+   points to the returned deployment. Production jobs queue one at a time and
+   skip revisions superseded while waiting.
 
 When the checked-in `firestore.rules` differs from the active website's source
 or the comparison is unavailable, the workflow stages the candidate with
@@ -134,13 +134,15 @@ Use for an authorized release when CI needs manual recovery. Use a checked
 revision and follow the same Firestore Rules comparison before promoting.
 
 ```bash
-deployment_url="$(vercel deploy --prod)"
+vercel pull --yes --environment=production
+vercel build --prod
+deployment_url="$(vercel deploy --prebuilt --prod)"
 vercel inspect coinquestledger.vercel.app --format json
 curl -fsSL https://coinquestledger.vercel.app/ | rg "Coin Quest|Quest"
 ```
 
 Confirm the canonical deployment is ready and matches `$deployment_url`.
-Use `vercel deploy --prod --skip-domain` for a staged Rules rollout.
+Use `vercel deploy --prebuilt --prod --skip-domain` for a staged Rules rollout.
 
 For route-specific changes, curl or browser-verify the changed route too:
 
