@@ -303,10 +303,10 @@ function statusTextForBill(bill) {
   return st().trDueIn.replace('{n}', due.days);
 }
 function rolloverIfNeeded() {
-  const cur = monthKey(new Date());
-  if (S.month >= cur) return;
   // Derive the current month's view from the account and include it with the next save.
-  S = PointyLogic.treasuryClose(S, cur);
+  const current = PointyLogic.treasuryCurrentView(S);
+  if (current === S) return;
+  S = current;
   if (TREASURY_TEST_MODE) PointyScope.setJSON(TR_KEY, S);
 }
 function renderAll() { render(); }
@@ -472,7 +472,7 @@ function render() {
   translatePage();
   const income = Number(past?.income ?? S.income) || 0;
   const spent = past ? Number(past.spent) || 0 : totalSpent(S), remaining = income - spent;
-  const vaultPct = Math.max(0, Math.min(100, Math.round(remaining / Math.max(1,income) * 100)));
+  const vaultPct = income > 0 ? Math.max(0, Math.min(100, Math.round(remaining / income * 100))) : 0;
   const forecast = projectMonth(S), budget = totalBudget(S);
   const summaryMoney = n => '<span class="amount-full">' + money(n) + '</span><span class="amount-compact">' + (Math.abs(n) >= 10000 ? '฿' + (n / 1000).toLocaleString(lang() === 'th' ? 'th-TH' : 'en-US',{maximumFractionDigits:1}) + 'K' : money(n)) + '</span>';
   const activeBills = S.bills.filter(bill => !bill.archived);

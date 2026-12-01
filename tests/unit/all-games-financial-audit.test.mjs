@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../shared/pointy-logic.js';
 const L = globalThis.PointyLogic;
-const start = L.dateOnlyMs('2026-01-01');
+const start = Date.parse('2026-01-01T00:00:00+07:00');
 const debt = overrides => ({ id:'debt', original:1000, balance:1000, apr:36.5, payment:100,
   interestMode:'simple', payMode:'monthly', createdAt:start, interestAccruedAt:start, log:[], ...overrides });
 const near = (actual, expected) => assert.ok(Math.abs(actual-expected)<1e-7, `${actual} != ${expected}`);
@@ -17,7 +17,7 @@ test('Debt: interest already accrued is paid before principal, including partial
 
 test('Debt: zero-interest payments still advance the recorded financial date', () => {
   const result=L.applyDebtPayment(debt({apr:0}),100,'2026-01-11');
-  assert.equal(result.debt.interestAccruedAt,L.dateOnlyMs('2026-01-11'));
+  assert.equal(result.debt.interestAccruedAt, Date.parse('2026-01-11T00:00:00+07:00'));
 });
 
 test('Debt: scheduled budget left over on the last installment pays the next debt in the same month', () => {
@@ -43,7 +43,7 @@ test('Treasury: cent-exact spending cannot turn an exactly balanced month into a
 test('Treasury: module and profile use the same 500/80/10 reputation canon and unique logging days', () => {
   const state={month:'2026-01',income:1000,expenses:[{date:'2026-01-02',amount:10},{date:'2026-01-02',amount:20},{date:'2026-01-03',amount:30}],history:[{month:'2025-12',won:true}],stats:{monthsWon:1,onTime:1,logged:3}};
   assert.equal(L.treasuryXp(state),600);
-  assert.equal(L.playerProgress([],{}, {treasury:state}).treasuryReputation,600);
+  assert.equal(L.playerProgress([],{}, {treasury:state}, {today:new Date(2026,0,4)}).treasuryReputation,600);
 });
 
 test('Treasury: limiting detailed history to 12 months does not erase an older earned month', () => {
@@ -126,4 +126,69 @@ test('Compare: pack promotions use the actual paid quantity, ties have no invent
   const malformed=L.normalizeComparison({baseUnit:'ชิ้น',offers:[{price:60,qty:1,unit:'ชิ้น',buy:2.5,free:1}]});
   assert.equal(malformed.offers[0].buy,2.5); assert.equal(L.normalizedOffer(malformed.offers[0],malformed).valid,false);
   assert.equal(L.normalizedOffer({price:60,qty:1,unit:'แพ็ค/กล่อง',perPack:2.5},{baseUnit:'ชิ้น'}).valid,false);
+});
+
+test('Debt: legacy Thai timestamps and explicit payment dates use one calendar', () => {
+  const originalZone = process.env.TZ;
+  const legacyTimestamp = Date.parse('2026-12-01T00:00:00+07:00');
+  const now = new Date('2026-12-02T00:30:00+07:00');
+  const dragon = { balance: 1000, original: 1000, apr: 36.5, interestMode: 'reducing',
+    interestAccruedAt: legacyTimestamp, payment: 100, dueDay: 1, payMode: 'monthly' };
+  try {
+    for (const zone of ['Asia/Bangkok', 'America/Los_Angeles']) {
+      process.env.TZ = zone;
+      const result = L.applyDebtPayment(dragon, 100, '2026-12-02');
+      assert.equal(L.debtDateKey(now), '2026-12-02');
+      assert.equal(result.days, 1);
+      assert.equal(result.interest, 1);
+      assert.equal(result.balanceAfter, 901);
+      assert.equal(L.debtDueStatus({ ...dragon, log: [{ ts: legacyTimestamp, amount: 100 }] }, now).overdue, false);
+      const conflicting = { ts: Date.parse('2026-11-30T00:00:00+07:00'), date: '2026-12-01', amount: 100 };
+      assert.equal(L.debtPaymentDate(conflicting), '2026-12-01');
+      assert.equal(L.debtDueStatus({ ...dragon, log: [conflicting] }, now).overdue, false);
+    }
+  } finally {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  }
+});
+
+test('Debt: zero-interest installments and lair forecast agree at cent boundaries', () => {
+  const dragon = { balance: 300.30, payment: 100.10, apr: 0 };
+  assert.equal(L.payoffMonths(dragon), 3);
+  assert.equal(L.simulateLair([dragon]).months, 3);
+  assert.equal(L.payoffMonths({ ...dragon, balance: 300.31 }), 4);
+});
+
+test('Treasury: a new month view closes its predecessor once without mutating the account snapshot', () => {
+  const stored = { month: '2026-11', income: 1000, expenses: [{ amount: 300, date: '2026-11-01', billId: 'rent' }],
+    bills: [{ id: 'rent', amount: 300, dueDay: 1 }], stats: { onTime: 1 }, history: [] };
+  const now = new Date(2026, 11, 1);
+  const current = L.treasuryCurrentView(stored, now);
+  assert.equal(current.month, '2026-12');
+  assert.equal(L.treasurySpent(current), 0);
+  assert.equal(L.treasuryBillPaid(current, 'rent'), false);
+  assert.equal(L.treasuryBillPaid(stored, 'rent'), true);
+  assert.equal(L.treasuryCurrentView(current, now), current);
+  assert.equal(current.history[0].spent, 300);
+  assert.equal(L.playerProgress([], {}, { treasury: stored }, { today: now }).treasuryReputation, 590);
+  assert.equal(stored.month, '2026-11');
+});
+
+test('Compare: Bargain Legend requires three named merchants and full 40 percent savings', () => {
+  const progress = (names, prices) => L.playerProgress([], {}, { comparisons: [{
+    baseUnit: 'ชิ้น', offers: names.map((merchant, i) => ({ merchant, price: prices[i], qty: 1, unit: 'ชิ้น' }))
+  }] });
+  const hasBargain = L.PLAYER_ACHIEVEMENTS.find(item => item.id === 'bargain').test;
+  const repeat = progress(['Shop A', '  shop   A ', 'Ｓｈｏｐ A'], [60, 90, 100]);
+  assert.equal(hasBargain(repeat), false);
+  assert.equal(repeat.compareReputation, 110);
+  assert.equal(hasBargain(progress(['Shop A', '', 'Shop B'], [60, 90, 100])), false);
+  assert.equal(hasBargain(progress(['Shop A', '1 pcs', 'Shop B'], [60, 90, 100])), false);
+  assert.equal(hasBargain(progress(['Shop A', 'Shop B', 'Shop C', 'Shop C'], [60, 70, 80, 100])), false);
+  const almost = progress(['Shop A', 'Shop B', 'Shop C'], [60.40, 90, 100]);
+  near(almost.qualifiedBargainRescue, 39.6);
+  assert.equal(almost.bestRescue, 40);
+  assert.equal(hasBargain(almost), false);
+  assert.equal(hasBargain(progress(['Shop A', 'Shop B', 'Shop C'], [60, 90, 100])), true);
 });

@@ -62,8 +62,8 @@
     const debt = isTestMode() ? read('pointy_debt_v5', {}) : window.PointyProfileHub?.moduleData('debt');
     const dragons = (debt?.dragons || []).filter(d => !d.archived && !d.slain);
     const balance = dragons.reduce((sum, d) => sum + Math.max(0, Number(d.balance) || 0), 0);
-    const tr = (isTestMode() ? read('pointy_treasury_v1', {}) : window.PointyProfileHub?.moduleData('treasury')) || {};
-    const left = (Number(tr.income) || 0) - (tr.expenses || []).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const tr = PointyLogic.treasuryCurrentView((isTestMode() ? read('pointy_treasury_v1', {}) : window.PointyProfileHub?.moduleData('treasury')) || {});
+    const left = (Number(tr.income) || 0) - PointyLogic.treasurySpent(tr);
     const recent = recentRoute();
     document.getElementById('home-sub').textContent = s.pick;
     document.getElementById('hero-sign').textContent = s.sign;

@@ -40,7 +40,7 @@ function returnHref() {
   const fallback = FROM_ADMIN ? `/admin/${TEST_MODE ? '?test=1&tab=users' : '?tab=users'}` : '/';
   return safeInternalPath(PARAMS.get('return'), fallback);
 }
-function money(n) { return '฿' + Math.round(Number(n) || 0).toLocaleString(); }
+function money(n) { return '฿' + (Number(n) || 0).toLocaleString(LANG === 'th' ? 'th-TH' : 'en-US', { maximumFractionDigits: 2 }); }
 function dateLabel(ts) {
   if (!ts) return '-';
   return new Date(ts).toLocaleString(LANG === 'en' ? 'en-US' : 'th-TH', { dateStyle: 'medium', timeStyle: 'short' });
@@ -514,15 +514,19 @@ async function boot() {
         if (!user) { renderSearch(LANG === 'en' ? 'Sign in from Home to open profiles.' : 'เข้าสู่ระบบจากหน้าหลักก่อนเปิดโปรไฟล์'); return; }
       }
       const [record, boards] = await Promise.all([loadCharacterRecord(CHARACTER_ID), loadBoards()]);
-      const profile = PointyLogic.buildCharacterProfile(CHARACTER_ID, boards, record, { lang: LANG, boardFallback: LANG === 'en' ? 'Untitled board' : 'บอร์ดไม่มีชื่อ' });
       const uid = TEST_MODE ? accountStore()?.uid : firebase.auth().currentUser?.uid;
-      profile.managedBoardIds = boards.filter(board => uid && board.data?.access?.ownerUids?.includes(uid)).map(board => String(board.id));
-      if (!TEST_MODE && record.ownerUid === firebase.auth().currentUser?.uid) {
-        const uid = record.ownerUid; const [modules, user] = await Promise.all([freshFirestoreGet(firebase.firestore().collection('playerModules').doc(uid)), freshFirestoreGet(firebase.firestore().collection('users').doc(uid))]);
+      let activity, moduleProgress;
+      if (!TEST_MODE && uid && record.ownerUid === uid) {
+        const [modules, user] = await Promise.all([freshFirestoreGet(firebase.firestore().collection('playerModules').doc(uid)), freshFirestoreGet(firebase.firestore().collection('users').doc(uid))]);
         const data = modules.data() || {};
-        profile.activity = user.data()?.activity || profileStore();
-        profile.moduleProgress = PointyLogic.playerProgress(boards, { id: CHARACTER_ID, name: record.name }, { debt: PointyLogic.normalizeDebtState({ dragons: [], ...(data.debt || {}) }), treasury: data.treasury || {}, comparisons: data.comparisons || [] }, { streak: profile.activity.streak });
+        const debt = PointyLogic.normalizeDebtState(data.debt || {});
+        if (data.debt) Object.assign(record, PointyLogic.characterDebtProgress(record, debt));
+        activity = user.data()?.activity || profileStore();
+        moduleProgress = PointyLogic.playerProgress(boards, { id: CHARACTER_ID, name: record.name }, { debt, treasury: data.treasury || {}, comparisons: data.comparisons || [] }, { streak: activity.streak });
       }
+      const profile = PointyLogic.buildCharacterProfile(CHARACTER_ID, boards, record, { lang: LANG, boardFallback: LANG === 'en' ? 'Untitled board' : 'บอร์ดไม่มีชื่อ' });
+      profile.managedBoardIds = boards.filter(board => uid && board.data?.access?.ownerUids?.includes(uid)).map(board => String(board.id));
+      if (moduleProgress) Object.assign(profile, { activity, moduleProgress });
       if (!record.name && !profile.boards.length) { renderSearch(t('profile_not_found', { id: CHARACTER_ID })); return; }
       renderProfile(profile);
     } catch (err) {

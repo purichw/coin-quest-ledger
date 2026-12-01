@@ -189,6 +189,63 @@ test('A failed Admin collection read shows retry instead of an empty or partiall
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('Admin uses the account Reputation and distinguishes settled, upcoming and overdue board debts', async ({ page }) => {
+  const own = {
+    tripName: 'TEST Own board', participants: ['Mali'], characterIds: { Mali: '1111' },
+    expenses: [{ id: 'food', desc: 'Food', amount: 300, paidBy: 'Mali', sharedBy: ['Mali'] }],
+    admin: { characterId: '1111', adminId: 'ADM-TEST', adminName: 'Mali' },
+    access: { ownerUids: ['alice'] }
+  };
+  const former = { ...own, tripName: 'TEST Former board', admin: {},
+    webLedger: { version: 1, ownerUid: 'other', members: { alice: { leftAt: 123 } } },
+    access: { formerUids: ['alice'] } };
+  const calendar = {
+    tripName: 'TEST Admin debt board', dragons: [
+      { balance: 0, remaining: 1000, dueDay: 1, slain: true },
+      { balance: 100, dueDay: 28, payment: 100 },
+      { remaining: 50, dueDay: 1, payment: 20 }
+    ]
+  };
+  const data = {
+    trips: { '9001': own, '9002': former, '9003': calendar },
+    users: { alice: { name: 'Mali', userId: '1111', characterId: '1111', character: { id: '1111', name: 'Mali', xp: 300 } } },
+    playerModules: { alice: {
+      debt: { dragons: [{ balance: 0, original: 100, slain: true, log: [{ amount: 100 }] }] },
+      treasury: { month: '2026-12', stats: { onTime: 1 }, expenses: [{ amount: .1, date: '2026-12-02' }] },
+      comparisons: [{ baseUnit: 'ชิ้น', offers: [{ merchant: 'A', price: 70, qty: 1 }, { merchant: 'B', price: 100, qty: 1 }] }]
+    } }
+  };
+  await page.clock.setFixedTime(new Date('2026-12-02T12:00:00+07:00'));
+  await page.route('https://www.gstatic.com/firebasejs/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+  await page.route('**/api/admin-delete-status', route => route.fulfill({ json: { adminDeleteConfigured: true } }));
+  await page.route('**/shared/firebase-client.js', route => route.fulfill({ contentType: 'application/javascript', body: `
+    const data = ${JSON.stringify(data)};
+    const db = { collection(name) { return {
+      orderBy() { return this; }, limit() { return this; }, where() { return this; },
+      async get() {
+        if (name === 'playerModules' && sessionStorage.getItem('test-module-read-failure')) throw new Error('mock-unavailable');
+        return { docs: Object.entries(data[name] || {}).map(([id, value]) => ({ id, data: () => value })) };
+      }
+    }; } };
+    const auth = { onAuthStateChanged(callback) { queueMicrotask(() => callback({email: 'purich.wc@gmail.com'})); } };
+    window.firebase = {apps: [{}], firestore: () => db};
+    window.PointyFirebase = {init: () => window.firebase, auth: () => auth, firestore: () => db, freshGet: ref => ref.get()};
+  ` }));
+  await page.goto('/admin/?tab=users');
+  const reputation = page.locator('.user-row[data-user-id="1111"] .user-reputation');
+  await expect(reputation).toContainText('1,060');
+  await expect(reputation).toContainText('LV 2');
+  await page.locator('.user-row[data-user-id="1111"]').getByRole('button', { name: 'Details', exact: true }).click();
+  await expect(page.locator('.user-reputation-summary')).toContainText('1,060');
+  await adminNav(page, 'Boards');
+  await page.locator('.board-row[data-board-id="9003"]').getByRole('button', { name: 'Details', exact: true }).click();
+  await expect(page.locator('.board-stat').filter({ hasText: 'Balance' }).locator('strong')).toHaveText('฿150.00');
+  await expect(page.locator('.board-stat').filter({ hasText: 'Overdue' }).locator('strong')).toHaveText('1');
+  await page.evaluate(() => sessionStorage.setItem('test-module-read-failure', '1'));
+  await page.goto('/admin/?tab=users');
+  await expect(reputation.getByLabel('Profile reputation unavailable')).toHaveText('—');
+});
+
 test('Admin page readiness holds the eye until initial collections are ready', async ({ page }) => {
   await page.route('https://www.gstatic.com/firebasejs/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
   await page.route('**/api/admin-delete-status', route => route.fulfill({ json: { adminDeleteConfigured: true } }));

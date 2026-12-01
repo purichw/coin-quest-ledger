@@ -66,7 +66,9 @@ function cloudFixture({ existing, delayed, signedOut, ownedBoard, moduleError, a
     if (writes.some(([path]) => path.startsWith('characters/'))) {
       window.qaCharacterWrites++;
       if (characterDelay) await new Promise(resolve => { window.qaReleaseCharacter = resolve; });
-      if (window.qaCharacterWrites === 1 && !newAccount) throw Object.assign(new Error('simulated network failure'), { code: 'unavailable' });
+      if (window.qaCharacterWrites === 1 && !newAccount && writes.some(([path]) => path.startsWith('characters/') && !records[path])) {
+        throw Object.assign(new Error('simulated network failure'), { code: 'unavailable' });
+      }
     }
     if (writes.some(([path]) => path.startsWith('trips/')) && window.qaFailBoardWrite) { window.qaFailBoardWrite = false; throw new Error('TEST board write unavailable'); }
     if (writes.some(([path]) => path.startsWith('playerModules/'))) {
@@ -406,6 +408,90 @@ test('account-only Debt Dragon saves a new debt to the server and reopens it aft
   await page.reload();
   await expect(page.locator('[data-first-load]')).toHaveCount(0);
   await expect(page.locator('.dragon-card').filter({ hasText: 'TEST Online debt' })).toBeVisible();
+});
+
+async function seedCalculationAccount(page, modules) {
+  await installCloud(page, { existing: true });
+  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+07:00'));
+  await page.addInitScript(modules => {
+    if (sessionStorage.getItem('qa-cloud-records')) return;
+    const uid = 'qa-persistence';
+    const hero = { id: '8899', ownerUid: uid, name: 'TEST Calculation Hero', class: 'warrior', gender: 'male' };
+    sessionStorage.setItem('qa-cloud-records', JSON.stringify({
+      ['users/' + uid]: { uid, userId: hero.id, username: 'qa.persistence', name: hero.name,
+        character: hero, characterId: hero.id, status: 'active' },
+      ['characters/' + hero.id]: { ...hero, xp: 300, debtXp: 0, trips: { previous: 300 } },
+      ['playerModules/' + uid]: { uid, characterId: hero.id, ...modules }
+    }));
+    localStorage.setItem('lang', 'th');
+  }, modules);
+}
+
+test('Debt payoff commits Character XP with the account write and a failed write preserves both balances', async ({ page }) => {
+  const at = Date.parse('2026-12-01T00:00:00+07:00');
+  await seedCalculationAccount(page, { debt: { dragons: [{
+    id: 'xp', name: 'TEST payoff', original: 100, balance: 100, payment: 100, dueDay: 1,
+    apr: 0, payMode: 'monthly', createdAt: at, interestAccruedAt: at, log: []
+  }] } });
+  await page.goto('/debt/');
+  await expect(page.locator('[data-first-load]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => slayerTotalXp())).toBe(300);
+  const card = page.locator('[data-dragon-id="xp"]');
+  if (await card.locator('.dc-detail').isHidden()) await card.locator('.dc-summary').click();
+  await card.getByRole('button', { name: 'บันทึกการจ่าย', exact: true }).filter({ visible: true }).click();
+  const submit = card.locator('.dc-strike-form .btn-danger');
+  await page.evaluate(() => { window.qaFailModuleWrite = true; });
+  await submit.click();
+  await expect(page.locator('.module-sync-banner')).toContainText('บันทึกลงบัญชีไม่สำเร็จ');
+  await expect(card.locator('.dc-bal')).toHaveText('฿100');
+  expect(await page.evaluate(() => ({
+    log: qaRecords['playerModules/qa-persistence'].debt.dragons[0].log,
+    xp: qaRecords['characters/8899'].xp
+  }))).toEqual({ log: [], xp: 300 });
+  await page.evaluate(() => {
+    window.qaFailModuleWrite = false;
+    qaRecords['characters/8899'].trips = { previous: 270, recent: 30 };
+  });
+  await submit.click();
+  await expect(card).toHaveClass(/slain/);
+  await expect.poll(() => page.evaluate(() => slayerTotalXp())).toBe(810);
+  expect(await page.evaluate(() => ({
+    payments: qaRecords['playerModules/qa-persistence'].debt.dragons[0].log.length,
+    xp: qaRecords['characters/8899'].xp, debtXp: qaRecords['characters/8899'].debtXp, trips: qaRecords['characters/8899'].trips
+  }))).toEqual({ payments: 1, xp: 810, debtXp: 510, trips: { previous: 270, recent: 30 } });
+  await page.goto('/character/?id=8899');
+  await expect(page.locator('.ribbon.summary .rib-n').nth(1)).toHaveText('810');
+  await expect(page.locator('.mod-debt .ms-n').nth(1)).toHaveText('510');
+});
+
+test('Treasury month turnover reconciles Home, profile, bill reminders and history before account writes', async ({ page }) => {
+  await seedCalculationAccount(page, { treasury: {
+    month: '2026-11', income: 1000,
+    categories: [{ id: 'rent', name: { th: 'ที่พัก', en: 'Rent' }, budget: 500 }],
+    expenses: [{ id: 'nov', amount: 300, date: '2026-11-01', catId: 'rent', billId: 'due' }],
+    bills: [{ id: 'due', name: { th: 'TEST Bill', en: 'TEST Bill' }, catId: 'rent', dueDay: 1, amount: 300 }],
+    stats: { logged: 1, onTime: 1 }, history: []
+  } });
+  await page.goto('/');
+  await expect(page.locator('[data-home-card="treasury"]')).toContainText('฿1,000');
+  await expect.poll(() => page.evaluate(() => PointyProfileHub.computeProfile().treasuryReputation)).toBe(590);
+  await page.locator('[data-home-action="reminders"]').click();
+  await expect(page.locator('[data-rem-id="tbdue"]')).toContainText('TEST Bill');
+  await page.locator('[data-rem-open="tbdue"]').click();
+  await expect(page).toHaveURL(/\/treasury\/$/);
+  await expect(page.locator('.stat-remaining .amount-full')).toHaveText('฿1,000');
+  await expect(page.locator('#section-bills')).toContainText('ครบกำหนดวันนี้');
+  await expect(page.locator('[data-action="pay"][data-id="due"]')).toHaveCount(1);
+  await page.locator('[data-profile-hub="reminders"]').click();
+  await expect(page.locator('[data-rem-id="tbdue"]')).toHaveClass(/is-read/);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-month-step="-1"]').click();
+  await expect(page.locator('.stat-remaining .amount-full')).toHaveText('฿700');
+  expect(await page.evaluate(() => ({
+    storedMonth: qaRecords['playerModules/qa-persistence'].treasury.month, writes: qaModuleWrites
+  }))).toEqual({ storedMonth: '2026-11', writes: 0 });
+  await page.goto('/character/?id=8899');
+  await expect(page.locator('.mod-treasury .ms-n').nth(2)).toHaveText('590');
 });
 
 test('account-only Price Arena saves a new product to the server and reopens it after reload', async ({ page }) => {

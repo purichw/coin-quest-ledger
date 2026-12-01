@@ -145,7 +145,7 @@ Admin Portal must display canonical levels using `PointyLogic` helpers.
 
 - Character rows use `PointyLogic.levelFromXp`.
 - Overall/user rows use `PointyLogic.levelFromReputation`.
-- The current Admin `userReputation` calculation is a local diagnostic proxy until real account data exists. It must not become a separate product-level formula.
+- The User list and details calculate Profile Reputation from the published player boards and account modules with `PointyLogic.playerProgress`. Rows without verified account data show an unavailable value.
 
 ## Recalibration Backlog
 

@@ -40,12 +40,16 @@
     window.dispatchEvent(new CustomEvent('pointy-module-synced', { detail: { uid, field: config.field, value } }));
   }
 
-  function useAccountValue(uid, stored) {
+  function useAccountValue(uid, stored, character) {
     const value = stored ?? config.empty();
-    config.apply(structuredClone(value));
+    config.apply(structuredClone(value), character);
     baseline = contentKey(stored);
     ready = true;
     publish(uid, value);
+  }
+
+  function characterRef(db, characterId) {
+    return /^\d{4}$/.test(characterId || '') ? db.collection('characters').doc(characterId) : null;
   }
 
   async function connect() {
@@ -63,10 +67,16 @@
       // Yield so the in-flight read is registered even if the client throws synchronously.
       await Promise.resolve();
       try {
-        const ref = PointyFirebase.firestore().collection('playerModules').doc(uid);
-        const snapshot = await PointyFirebase.freshGet(ref);
+        const db = PointyFirebase.firestore();
+        const ref = db.collection('playerModules').doc(uid);
+        const hero = config.field === 'debt' ? characterRef(db, account.characterId || account.character?.id) : null;
+        const [snapshot, heroSnapshot] = await Promise.all([
+          PointyFirebase.freshGet(ref),
+          hero ? PointyFirebase.freshGet(hero) : null
+        ]);
         if (!isCurrent(uid, revision)) return;
-        useAccountValue(uid, snapshot.data()?.[config.field]);
+        const character = heroSnapshot?.data();
+        useAccountValue(uid, snapshot.data()?.[config.field], character?.ownerUid === uid ? character : null);
         clearNotice();
       } catch (error) {
         if (!isCurrent(uid, revision)) return;
@@ -102,20 +112,31 @@
       const ref = db.collection('playerModules').doc(uid);
       const result = await db.runTransaction(async tx => {
         const user = await tx.get(db.collection('users').doc(uid));
-        if (!isCurrent(uid, revision) || !user.exists || blocked(user.data().status) || blocked(user.data().lifecycleStatus)) throw new Error('Account unavailable');
+        const accountData = user.data();
+        if (!isCurrent(uid, revision) || !user.exists || blocked(accountData.status) || blocked(accountData.lifecycleStatus)) throw new Error('Account unavailable');
+        const characterId = accountData.characterId || accountData.character?.id || '';
         const stored = (await tx.get(ref)).data()?.[field];
+        const hero = field === 'debt' ? characterRef(db, characterId) : null;
+        const character = hero ? (await tx.get(hero)).data() : null;
+        const ownedCharacter = character?.ownerUid === uid ? character : null;
         if (!isCurrent(uid, revision)) throw new Error('Account changed');
-        if (contentKey(stored) !== baseline) return { stale: true, stored };
-        tx.set(ref, { uid, characterId: account.character?.id || account.characterId || '', schemaVersion: 2, [field]: payload, updatedAt: PointyFirebase.serverTimestamp() }, { mergeFields: ['uid', 'characterId', 'schemaVersion', field, 'updatedAt'] });
-        return { stale: false };
+        if (contentKey(stored) !== baseline) return { stale: true, stored, character: ownedCharacter };
+        tx.set(ref, { uid, characterId, schemaVersion: 2, [field]: payload, updatedAt: PointyFirebase.serverTimestamp() }, { mergeFields: ['uid', 'characterId', 'schemaVersion', field, 'updatedAt'] });
+        if (!ownedCharacter) return { stale: false };
+        const progress = PointyLogic.characterDebtProgress(ownedCharacter, payload);
+        if (progress.xp !== ownedCharacter.xp || progress.debtXp !== ownedCharacter.debtXp) {
+          tx.set(hero, { ...progress, updatedAt: Date.now() }, { merge: true });
+        }
+        return { stale: false, character: { ...ownedCharacter, ...progress } };
       });
       if (!isCurrent(uid, revision)) return false;
       if (result.stale) {
-        useAccountValue(uid, result.stored);
+        useAccountValue(uid, result.stored, result.character);
         showNotice(copy('โหลดข้อมูลบัญชีล่าสุดแล้ว กรุณาตรวจสอบรายการก่อนบันทึกอีกครั้ง', 'The latest account data is loaded. Review it before saving again.'));
         return false;
       }
       baseline = contentKey(payload);
+      config.applyCharacter?.(result.character);
       publish(uid, payload);
       clearNotice();
       return true;

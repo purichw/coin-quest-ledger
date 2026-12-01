@@ -126,7 +126,7 @@ function normalizeComparison(cmp) {
   const normalized = PointyLogic.normalizeComparison(cmp, {
     idFactory: uid,
     itemFallback: t('item'),
-    merchantFallback: t('merchant'),
+    merchantFallback: '',
     unitGroups: UNIT_GROUPS,
     unitAlias: UNIT_ALIAS
   });
@@ -292,7 +292,7 @@ function renderOffer(cmp, offer, enough, bestPu, idx) {
   return `<button type="button" class="offer-row ${offer.isBest && enough ? 'best' : ''}" onclick="openOffers(${q(cmp.id)},${q(offer.id)})" aria-label="${words('รายละเอียดและแก้ไข', 'View and edit')} ${h(offer.merchant)}">
     <span class="offer-rank ${offer.isBest && enough ? 'champion-ribbon' : ''}">${offer.isBest && enough ? `♛ ${words('คุ้มที่สุด', 'Best deal')}` : idx + 1}</span>
     <span class="of-rarity" aria-hidden="true">${r.glyph}</span>
-    <span class="of-main"><span class="of-merchant">${h(offer.merchant || t('merchant'))}</span><span class="of-detail">${money(offer.price)} · ${fmtQty(offer.qty)} ${h(displayUnit(offer.unit))}</span><span class="offer-meta">${pack}${promo}</span></span>
+    <span class="of-main"><span class="of-merchant">${h(optionLabel(offer))}</span><span class="of-detail">${money(offer.price)} · ${fmtQty(offer.qty)} ${h(displayUnit(offer.unit))}</span><span class="offer-meta">${pack}${promo}</span></span>
     <div class="of-right"><div class="of-pu">${fmtUnit(offer.pu)}<span class="of-unit">/${h(displayUnit(norm.baseUnit))}</span></div>${tag}</div>
     ${offer.isBest && enough ? '<span class="value-bar"><span class="value-fill"></span></span>' : ''}<span class="offer-arrow" aria-hidden="true">${arenaIcon('chevron')}</span>
   </button>`;
@@ -484,7 +484,7 @@ async function saveDraftOffers(cid) {
   const slots = ensureDrafts(cid);
   if (!cmp) return;
   let offers;
-  try { offers = slots.filter(draftTouched).map(s => ({ ...checkedDraft(s, cmp), id: editOfferId || uid() })).map(o => ({ ...o, merchant: optionLabel(o) })); }
+  try { offers = slots.filter(draftTouched).map(s => ({ ...checkedDraft(s, cmp), id: editOfferId || uid() })); }
   catch (error) { toast(error.message); updateDraftState(cid); return; }
   if (!offers.length) { toast(t('err_no_complete_offer')); return; }
   const next = comparisons.map(c => c.id === cid ? { ...c, offers: editOfferId ? c.offers.map(o => o.id === editOfferId ? { ...o, ...offers[0] } : o) : [...(c.offers || []), ...offers] } : c);

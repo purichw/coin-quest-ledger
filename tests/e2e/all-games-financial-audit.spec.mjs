@@ -10,8 +10,8 @@ const evidence='mobile/.artifacts/all-games-audit-2026-10-17';
 const registryKey='pointy_character_registry_v1';
 const debtKey='pointy_test_debt_v1';
 const treasuryKey='pointy_treasury_v1';
-async function boot(page,path,extra={}) {
-  await page.clock.setFixedTime(new Date('2026-01-31T12:00:00+07:00'));
+async function boot(page,path,extra={},time='2026-01-31T12:00:00+07:00') {
+  await page.clock.setFixedTime(new Date(time));
   await page.addInitScript(extra=>{
     if(sessionStorage.getItem('financial-audit')) return;
     sessionStorage.setItem('financial-audit','1');
@@ -125,6 +125,76 @@ test('Debt: unscheduled and unpayable debts do not show a misleading debt-free d
   await expect(page.locator('.forecast-assumptions')).toContainText('ยังไม่รวมหนี้ที่ไม่ได้กำหนดงวด 1 รายการ');
   await expect(page.locator('.fc-v').first()).toHaveText('—');
   await expect(page.locator('.fc-v.gold')).toHaveText('—');
+});
+
+test('Debt: paying the exact suggested amount clears the balance and January 31 projects to February', async ({ page }) => {
+  const at = Date.parse('2026-01-31T00:00:00+07:00');
+  await boot(page, '/debt/?test=1', { [debtKey]: { dragons: [{
+    id: 'fractional', name: 'TEST cent payoff', original: 100.49, balance: 100.49, payment: 100.49,
+    apr: 0, payMode: 'monthly', createdAt: at, interestAccruedAt: at, log: []
+  }], stats: { interest: 0 } } });
+  const card = page.locator('.dragon-card');
+  await expect(card.locator('.dc-meta')).toContainText('ก.พ.');
+  await expand(page, '#debt-strategy');
+  await expect(page.locator('.fc-v').first()).toHaveText('1');
+  await expect(page.locator('.fc-v').last()).toContainText('ก.พ.');
+  await page.locator('.tt-strike').click();
+  await expect(card.locator('#strike-amt-fractional')).toHaveValue('100.49');
+  await card.locator('.dc-strike-go .btn-ghost').click();
+  await card.getByRole('button', { name: 'บันทึกการจ่าย', exact: true }).filter({ visible: true }).click();
+  await expect(card.locator('#strike-amt-fractional')).toHaveValue('100.49');
+  await card.locator('.dc-strike-form .btn-danger').click();
+  await expect(card).toHaveClass(/slain/);
+  const saved = (await stored(page, debtKey)).dragons[0];
+  expect(saved.balance).toBe(0);
+  expect(saved.log[0]).toMatchObject({ amount: 100.49, date: '2026-01-31' });
+});
+
+test('Debt: changing and removing an early payment updates accrued interest and the lair total', async ({ page }) => {
+  const at = Date.parse('2026-01-01T00:00:00+07:00');
+  const dragon = {
+    id: 'replay', name: 'TEST early payment', original: 1000, balance: 465.1, apr: 36.5,
+    interestMode: 'reducing', payment: 500, dueDay: 31, unpaidInterest: 0, createdAt: at,
+    interestAccruedAt: Date.parse('2026-01-21T00:00:00+07:00'),
+    historyBase: { balance: 1000, unpaidInterest: 0, at, original: 1000, apr: 36.5, interestMode: 'reducing' },
+    log: [{ id: 'first', date: '11 ม.ค.', ts: Date.parse('2026-01-11T00:00:00+07:00'), amount: 500, accruedInterest: 10 },
+      { id: 'second', date: '2026-01-21', ts: Date.parse('2026-01-21T00:00:00+07:00'), amount: 50, accruedInterest: 5.1 }]
+  };
+  await boot(page, '/debt/?test=1', { [debtKey]: { dragons: [dragon], stats: { interest: 15.1 } } }, '2026-01-21T12:00:00+07:00');
+  const card = page.locator('.dragon-card');
+  const total = page.locator('.rec-v.fire');
+  await expect(total).toHaveText('฿15.1');
+  await card.locator('.dc-summary').click();
+  await card.locator('.dc-log-row').filter({ hasText: '฿500' }).click();
+  await expect(card.locator('#log-date-replay-first')).toHaveValue('2026-01-11');
+  await card.locator('#log-date-replay-first').fill('2026-01-02');
+  await card.locator('.dc-le-save').click();
+  await expect(card.locator('.dc-bal')).toHaveText('฿460.52');
+  await expect(total).toHaveText('฿10.52');
+  await page.reload();
+  await expect(total).toHaveText('฿10.52');
+  expect((await stored(page, debtKey)).stats.interest).toBeCloseTo(10.519, 6);
+  await card.locator('.dc-summary').click();
+  await card.locator('.dc-log-row').filter({ hasText: '฿500' }).click();
+  await card.locator('.dc-le-del').click();
+  await expect(card.locator('.dc-bal')).toHaveText('฿970');
+  await expect(total).toHaveText('฿20');
+  expect((await stored(page, debtKey)).dragons[0].logTrash).toHaveLength(1);
+});
+
+test('Treasury: the vault ratio uses fifty satang of income and handles zero safely', async ({ page }) => {
+  await boot(page, '/treasury/?test=1', { [treasuryKey]: {
+    month: '2026-01', income: .50, expenses: [{ id: 'snack', amount: .10, date: '2026-01-31' }]
+  } });
+  const ratio = page.getByRole('meter');
+  await expect(page.locator('.stat-remaining .amount-full')).toHaveText('฿0.4');
+  await expect(ratio).toHaveAttribute('aria-valuenow', '80');
+  await expect(page.locator('.vault-percent')).toContainText('80%');
+  await page.locator('[data-action="income"]').click();
+  await page.locator('#income-input').fill('0');
+  await page.getByRole('button', { name: 'บันทึก', exact: true }).click();
+  await expect(ratio).toHaveAttribute('aria-valuenow', '0');
+  await expect(page.locator('.vault-percent')).toContainText('0%');
 });
 
 test('Debt: character linking never publishes XP before the debt link is saved',async({page})=>{

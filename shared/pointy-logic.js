@@ -279,7 +279,7 @@
       offers: Array.isArray(cmp.offers) ? cmp.offers.map(o => ({
         ...o,
         id: o.id || idFactory(),
-        merchant: String(o.merchant || opts.merchantFallback || 'Merchant').trim(),
+        merchant: String(o.merchant ?? opts.merchantFallback ?? 'Merchant').trim(),
         price: Number(o.price) || 0,
         qty: Number(o.qty) || 0,
         unit: normalizeUnit(o.unit || cmp.unit || group.base, unitAlias),
@@ -410,24 +410,44 @@
     return new Date(year, monthIndex, clampedDueDay(year, monthIndex, dueDay));
   }
 
+  const DEBT_DAY_MS = 86400000;
+  const BANGKOK_OFFSET_MS = 7 * 3600000;
+
+  function debtDateKey(value = Date.now()) {
+    // An entered calendar date takes precedence over the legacy timestamp.
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const timestamp = Date.parse(value);
+      return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === value ? value : '';
+    }
+    const instant = typeof value?.getTime === 'function' ? value.getTime() : value;
+    if (typeof instant !== 'number' || !Number.isFinite(instant) || instant <= 0) return '';
+    const bangkok = new Date(instant + BANGKOK_OFFSET_MS);
+    return Number.isFinite(bangkok.getTime()) ? bangkok.toISOString().slice(0, 10) : '';
+  }
+
+  function debtDateMs(value) {
+    return Date.parse(debtDateKey(value)) - BANGKOK_OFFSET_MS;
+  }
+
+  function debtPaymentDate(row) {
+    return debtDateKey(row.date || '') || debtDateKey(Number(row.ts));
+  }
+
   function debtDueStatus(d, today = new Date()) {
     if (d.archived || d.payMode === 'adhoc' || !d.dueDay || d.slain) return null;
-    const y = today.getFullYear(), m = today.getMonth();
+    const key = debtDateKey(today);
+    if (!key) return null;
+    const [year, month, day] = key.split('-').map(Number);
     const paid = (d.log || []).reduce((sum, row) => {
-      const timestamp = Number(row.ts);
-      const hasTimestamp = Number.isFinite(timestamp) && timestamp > 0;
-      const parsed = /^\d{4}-\d{2}-\d{2}$/.test(row.date) ? Date.parse(row.date) : NaN;
-      const hasDate = Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === row.date;
-      if (!hasTimestamp && !hasDate) return sum;
-      const date = new Date(dateOnlyMs(hasTimestamp ? timestamp : row.date));
-      return date.getFullYear() === y && date.getMonth() === m ? sum + (Number(row.amount) || 0) : sum;
+      return debtPaymentDate(row).slice(0, 7) === key.slice(0, 7) ? sum + (Number(row.amount) || 0) : sum;
     }, 0);
     const required = Math.min(Number(d.payment) || 0, Math.max(0, Number(d.balance) || 0) + paid);
     const paidThisMonth = required > 0 && paid + .005 >= required;
-    const dueThis = clampedDueDay(y, m, d.dueDay);
-    if (!paidThisMonth && today.getDate() > dueThis) return { overdue: true };
-    const due = dueDateForMonth(y, m + (paidThisMonth ? 1 : 0), d.dueDay);
-    return { overdue: false, days: daysBetween(today, due) };
+    const monthIndex = month - 1;
+    if (!paidThisMonth && day > clampedDueDay(year, monthIndex, d.dueDay)) return { overdue: true };
+    const dueMonth = monthIndex + (paidThisMonth ? 1 : 0);
+    const due = Date.UTC(year, dueMonth, clampedDueDay(year, dueMonth, d.dueDay));
+    return { overdue: false, days: (due - Date.parse(key)) / DEBT_DAY_MS };
   }
 
   function dailyDebtRate(apr) {
@@ -435,9 +455,9 @@
   }
 
   function dailyInterest(d, from, to) {
-    const days = daysBetween(from, to);
+    const days = (debtDateMs(to) - debtDateMs(from)) / DEBT_DAY_MS;
     const rate = dailyDebtRate(d?.apr);
-    if (days <= 0 || rate <= 0) return 0;
+    if (!(days > 0) || rate <= 0) return 0;
     const balance = Math.max(0, Number(d?.balance) || 0);
     const base = d?.interestMode === 'simple' ? Math.max(0, Number(d?.original) || 0)
       : d?.interestMode === 'reducing' ? Math.max(0, balance - debtUnpaidInterest(d)) : balance;
@@ -457,12 +477,12 @@
   }
 
   function accrueDebtToDate(d, to) {
-    const toMs = dateOnlyMs(to);
-    if (!d || d.slain || Number(d.balance) <= 0.005) {
+    const toMs = debtDateMs(to);
+    if (!d || d.slain || Number(d.balance) <= 0.005 || !Number.isFinite(toMs)) {
       return { debt: d, interest: 0, days: 0 };
     }
-    const fromMs = Number(d.interestAccruedAt) || Number(d.createdAt) || toMs;
-    const days = daysBetween(fromMs, toMs);
+    const fromMs = debtDateMs(Number(d.interestAccruedAt) || Number(d.createdAt) || toMs);
+    const days = (toMs - fromMs) / DEBT_DAY_MS;
     if (days <= 0) return { debt: { ...d, unpaidInterest: debtUnpaidInterest(d), interestAccruedAt: Math.max(fromMs, toMs) }, interest: 0, days: 0 };
     const interest = dailyInterest(d, fromMs, toMs);
     return {
@@ -487,7 +507,7 @@
     const after = Math.max(0, before - applied);
     const debt = {
       ...accrued.debt,
-      ...(!(d.log || []).length && !d.historyBase ? { historyBase: { balance: Number(d.balance), unpaidInterest: debtUnpaidInterest(d), at: dateOnlyMs(Number(d.interestAccruedAt) || Number(d.createdAt) || date), apr: Number(d.apr), original: Number(d.original), interestMode: d.interestMode } } : {}),
+      ...(!(d.log || []).length && !d.historyBase ? { historyBase: { balance: Number(d.balance), unpaidInterest: debtUnpaidInterest(d), at: debtDateMs(Number(d.interestAccruedAt) || Number(d.createdAt) || date), apr: Number(d.apr), original: Number(d.original), interestMode: d.interestMode } } : {}),
       balance: after,
       unpaidInterest: Math.max(0, debtUnpaidInterest(accrued.debt) - interestPaid),
       slain: after <= 0.005,
@@ -510,27 +530,30 @@
     const old = source.find(row => row.id === id);
     if (!old) throw new Error('ไม่พบประวัติชำระรายการนี้');
     if (restore && (d.log || []).some(row => row.id === id)) return d;
-    const at = restore || remove ? dateOnlyMs(old.ts || old.date) : dateOnlyMs(date);
-    const validDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
-    if ((!remove && !restore && !validDate) || !Number.isFinite(at) || at > dateOnlyMs(now)) throw new Error('ตรวจวันที่ชำระหนี้');
+    const key = restore || remove ? debtPaymentDate(old) : date;
+    const at = typeof key === 'string' ? debtDateMs(key) : NaN;
+    if (!Number.isFinite(at) || at > debtDateMs(now)) throw new Error('ตรวจวันที่ชำระหนี้');
     const value = restore ? Number(old.amount) : Number(amount);
     if (!remove && (!Number.isFinite(value) || value <= 0)) throw new Error('ยอดชำระต้องมากกว่า 0');
-    const ordered = rows => [...rows].sort((a, b) => dateOnlyMs(a.ts || a.date) - dateOnlyMs(b.ts || b.date));
+    const rowDate = row => debtDateMs(debtPaymentDate(row));
+    if ((d.log || []).some(row => !Number.isFinite(rowDate(row)))) throw new Error('ประวัติชำระหนี้มีวันที่ไม่ครบ');
+    const ordered = rows => [...rows].sort((a, b) => rowDate(a) - rowDate(b));
     const original = ordered(d.log || []);
     let base = d.historyBase;
-    if (!base && !(Number(d.apr) > 0)) base = { balance: Number(d.balance) + original.reduce((n, row) => n + Number(row.amount), 0), at: dateOnlyMs(d.createdAt), apr: 0, original: Number(d.original), interestMode: d.interestMode };
+    if (!base && !(Number(d.apr) > 0)) base = { balance: Number(d.balance) + original.reduce((n, row) => n + Number(row.amount), 0), at: debtDateMs(d.createdAt), apr: 0, original: Number(d.original), interestMode: d.interestMode };
     if (!base && original[0]?.balanceBefore > 0) {
       const first = original[0];
-      base = { balance: first.balanceBefore - (Number(first.accruedInterest) || 0), at: dateOnlyMs(first.ts || first.date) - (Number(first.days) || 0) * 86400000, apr: Number(d.apr), original: Number(d.original), interestMode: d.interestMode };
+      base = { balance: first.balanceBefore - (Number(first.accruedInterest) || 0), at: rowDate(first) - (Number(first.days) || 0) * DEBT_DAY_MS, apr: Number(d.apr), original: Number(d.original), interestMode: d.interestMode };
     }
     if (!base || base.apr !== Number(d.apr) || base.original !== Number(d.original) || base.interestMode !== d.interestMode) throw new Error('ประวัติก่อนเปลี่ยนเงื่อนไขหนี้ไม่ครบ จึงยังคำนวณย้อนกลับอย่างถูกต้องไม่ได้');
-    if (at < base.at) throw new Error('วันที่ต้องไม่ก่อนจุดเริ่มต้นของประวัติหนี้');
-    const cutoff = Math.max(Number(d.interestAccruedAt) || base.at, ...original.map(row => dateOnlyMs(row.ts || row.date)));
+    const baseDate = debtDateMs(base.at);
+    if (!Number.isFinite(baseDate) || at < baseDate) throw new Error('วันที่ต้องไม่ก่อนจุดเริ่มต้นของประวัติหนี้');
+    const cutoff = Math.max(debtDateMs(Number(d.interestAccruedAt) || baseDate), ...original.map(rowDate));
     const replay = (rows, until = cutoff) => {
       let current = { ...d, balance: base.balance, unpaidInterest: base.unpaidInterest ?? Math.max(0, base.balance - base.original), interestAccruedAt: base.at, slain: false, slainAt: null, historyBase: base, log: [] };
       const log = [];
       for (const row of ordered(rows)) {
-        const result = applyDebtPayment(current, row.amount, row.ts || row.date);
+        const result = applyDebtPayment(current, row.amount, rowDate(row));
         if (row.amount > result.balanceBefore + .005) throw new Error('ยอดชำระเกินยอดหนี้หลังแก้ประวัติ กรุณาตรวจรายการภายหลัง');
         log.push({ ...row, amount: result.applied, interest: result.interestPaid, principal: result.principalPaid, accruedInterest: result.interest, balanceBefore: result.balanceBefore, balanceAfter: result.balanceAfter, days: result.days });
         current = result.debt;
@@ -538,7 +561,7 @@
       return { ...accrueDebtToDate(current, until).debt, log };
     };
     if (Math.abs(replay(original).balance - Number(d.balance)) > .01) throw new Error('ยอดหนี้มีการปรับนอกประวัติ จึงยังคำนวณย้อนกลับอย่างถูกต้องไม่ได้');
-    const nextRow = { ...old, amount: value, ts: at, date: restore ? old.date : date };
+    const nextRow = { ...old, amount: value, ts: at, date: key };
     const rows = restore ? [...original, nextRow] : remove ? original.filter(row => row.id !== id) : original.map(row => row.id === id ? nextRow : row);
     return { ...replay(rows, Math.max(cutoff, at)), logTrash: restore ? source.filter(row => row.id !== id) : remove ? [...(d.logTrash || []), old] : d.logTrash || [] };
   }
@@ -552,22 +575,10 @@
   }
 
   function payoffMonths(d) {
-    const rate = monthlyDebtRate(d?.apr);
-    const payment = Number(d?.payment) || 0;
     const balance = Number(d?.balance) || 0;
-    if (balance <= 0) return 0;
-    if (payment <= 0) return Infinity;
-    // An outstanding interest bucket delays principal repayment. Use the same
-    // monthly interest-first model as the plan instead of an annuity shortcut.
-    if (d?.interestMode === 'reducing') return simulateLair([{ ...d, payMode: 'monthly' }]).months;
-    if (d?.interestMode === 'simple') {
-      const interest = Math.max(0, Number(d?.original) || 0) * rate;
-      if (payment <= interest + 0.0001) return Infinity;
-      return Math.ceil(balance / (payment - interest));
-    }
-    if (rate <= 0) return Math.ceil(balance / payment);
-    if (payment <= balance * rate + 0.0001) return Infinity;
-    return Math.ceil(-Math.log(1 - (balance * rate) / payment) / Math.log(1 + rate));
+    if (balance <= .005) return 0;
+    if (!(Number(d?.payment) > 0)) return Infinity;
+    return simulateLair([{ ...d, payMode: 'monthly', archived: false }]).months;
   }
 
   function strategyTarget(dragons, strategy = 'avalanche') {
@@ -636,6 +647,14 @@
       if (d.slain) slain += 1;
     });
     return Math.round(damage / PointyLogic.DD_XP_DIVISOR + slain * PointyLogic.DD_SLAY_BONUS);
+  }
+
+  function characterDebtProgress(record, debt) {
+    const tripXp = record.trips
+      ? Object.values(record.trips).reduce((sum, xp) => sum + (Number(xp) || 0), 0)
+      : Math.max(0, (Number(record.xp) || 0) - (Number(record.debtXp) || 0));
+    const debtXp = slayerXpFrom(debt.dragons);
+    return { debtXp, xp: tripXp + debtXp };
   }
 
   function normalizeDebtState(data = {}) {
@@ -854,63 +873,72 @@
     return e.paidBy ? { [e.paidBy]: Number(e.amount) || 0 } : {};
   }
 
-  // Round actual shares to spendable satang. Correct the smallest rounding error
-  // first; on a tie the payer absorbs the residual, then participant order wins.
-  function roundShares(raw, preferred = []) {
-    const names = Object.keys(raw);
-    const units = names.map(name => Math.max(0, raw[name] * 100));
-    const rounded = units.map(value => Math.round(value));
-    let residual = Math.round(units.reduce((sum, value) => sum + value, 0)) - rounded.reduce((sum, value) => sum + value, 0);
-    while (residual) {
-      const step = residual > 0 ? 1 : -1;
-      const ranked = names.map((name, i) => ({ i, error: step * (units[i] - rounded[i]), preferred: preferred.includes(name) ? preferred.indexOf(name) : preferred.length + i }))
-        .filter(row => step > 0 || rounded[row.i] > 0)
-        .sort((a, b) => Math.abs(a.error - b.error) > 1e-7 ? b.error - a.error : a.preferred - b.preferred);
-      if (!ranked.length) break;
-      rounded[ranked[0].i] += step; residual -= step;
+  function splitUnits(value, scale) {
+    const amount = Number(value);
+    return BigInt(Number.isFinite(amount) ? Math.round(Math.max(0, amount) * scale) : 0);
+  }
+
+  // Use exact fractions of a satang to compare rounding errors and ties.
+  function roundShareCents(names, numerators, denominator, preferred) {
+    const round = numerator => (2n * numerator + denominator) / (2n * denominator);
+    const shares = names.map((name, i) => ({ name, numerator: numerators[i], cents: round(numerators[i]) }));
+    const total = round(numerators.reduce((sum, value) => sum + value, 0n));
+    const residual = total - shares.reduce((sum, share) => sum + share.cents, 0n);
+    if (residual) {
+      const step = residual > 0n ? 1n : -1n;
+      const error = share => step * (share.numerator - share.cents * denominator);
+      const order = [...preferred, ...names.filter(name => !preferred.includes(name))];
+      const ranked = shares.filter(share => step > 0n || share.cents > 0n).sort((a, b) => {
+        const difference = error(b) - error(a);
+        if (difference !== 0n) return difference > 0n ? 1 : -1;
+        return order.indexOf(a.name) - order.indexOf(b.name);
+      });
+      for (let i = 0; i < Number(residual * step); i++) ranked[i].cents += step;
     }
-    return Object.fromEntries(names.map((name, i) => [name, rounded[i] / 100]));
+    return shares.map(share => Number(share.cents));
+  }
+
+  function divideShareCents(total, names, weights, preferred) {
+    const sum = weights.reduce((a, b) => a + b, 0n);
+    return sum > 0n
+      ? roundShareCents(names, weights.map(weight => total * weight), sum, preferred)
+      : roundShareCents(names, names.map(() => total), BigInt(names.length), preferred);
   }
 
   function splitShares(e, validNames = null) {
     const parts = [...new Set(e.sharedBy || [])].filter(name => !validNames || validNames.includes(name));
-    const out = {};
-    if (!parts.length) return out;
+    if (!parts.length) return {};
     const mode = e.split?.mode || 'equal';
     const weights = e.split?.weights || {};
-    const preferred = parts.filter(name => Number(payerMap(e)[name]) > 0);
+    const payers = payerMap(e);
+    const preferred = parts.filter(name => Number(payers[name]) > 0);
+    const total = splitUnits(e.amount, 100);
     if (mode === 'items') {
+      const out = new Map();
       const items = Array.isArray(e.split?.items) ? e.split.items : [];
       items.forEach(it => {
-        const amount = Math.max(0, Number(it.amount) || 0);
+        const amount = splitUnits(it.amount, 100);
         if (!amount) return;
         let claim = [...new Set(Array.isArray(it.claimedBy) ? it.claimedBy : [])].filter(name => parts.includes(name));
         if (!claim.length) claim = parts;
-        if (!claim.length) return;
-        const shares = roundShares(Object.fromEntries(claim.map(name => [name, amount / claim.length])), preferred);
-        claim.forEach(name => { out[name] = (out[name] || 0) + shares[name]; });
+        const shares = divideShareCents(amount, claim, [], preferred);
+        claim.forEach((name, i) => out.set(name, (out.get(name) || 0) + shares[i]));
       });
-      return roundShares(out, preferred);
+      return Object.fromEntries([...out].map(([name, cents]) => [name, cents / 100]));
     }
+    let cents;
     if (mode === 'exact') {
-      let sum = 0;
-      parts.forEach(name => {
-        out[name] = Math.max(0, Number(weights[name]) || 0);
-        sum += out[name];
-      });
-      const remainder = e.amount - sum;
-      if (Math.abs(remainder) > .005) parts.forEach(name => { out[name] += remainder / parts.length; });
-      return roundShares(out, preferred);
+      const fixed = parts.map(name => splitUnits(weights[name], 100));
+      const remainder = total - fixed.reduce((sum, value) => sum + value, 0n);
+      const divisor = BigInt(parts.length);
+      // Older exact splits may have a total that differs from the expense.
+      const adjusted = fixed.map(value => value * divisor + remainder).map(value => value > 0n ? value : 0n);
+      cents = roundShareCents(parts, adjusted, divisor, preferred);
+    } else {
+      const proportional = ['shares', 'percent'].includes(mode) ? parts.map(name => splitUnits(weights[name], 10000)) : [];
+      cents = divideShareCents(total, parts, proportional, preferred);
     }
-    if (mode === 'shares' || mode === 'percent') {
-      const totalWeight = parts.reduce((sum, name) => sum + Math.max(0, Number(weights[name]) || 0), 0);
-      if (totalWeight > 0) {
-        parts.forEach(name => { out[name] = e.amount * (Math.max(0, Number(weights[name]) || 0) / totalWeight); });
-        return roundShares(out, preferred);
-      }
-    }
-    parts.forEach(name => { out[name] = e.amount / parts.length; });
-    return roundShares(out, preferred);
+    return Object.fromEntries(parts.map((name, i) => [name, cents[i] / 100]));
   }
 
   function computeParty(state, opts = {}) {
@@ -1037,7 +1065,8 @@
     adminBoards.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || a.id.localeCompare(b.id));
 
     const debtXp = Math.round(Number(record?.debtXp) || 0);
-    const totalXp = Math.round(Number(record?.xp) || (Object.values(record?.trips || {}).reduce((sum, xp) => sum + (Number(xp) || 0), 0) + debtXp) || totals.frontedXp + totals.settlementXp + debtXp);
+    const derivedXp = (Object.values(record?.trips || {}).reduce((sum, xp) => sum + (Number(xp) || 0), 0) + debtXp) || totals.frontedXp + totals.settlementXp + debtXp;
+    const totalXp = Math.round(record?.xp == null ? derivedXp : Number(record.xp) || 0);
     const level = levelFromXp(totalXp);
     const cls = normalizeClass(record?.class || latest?.class || PointyLogic.CLASS_ORDER[hashOf(id) % PointyLogic.CLASS_ORDER.length]);
     const gender = record?.gender || latest?.gender || (hashOf(id) % 2 ? 'female' : 'male');
@@ -1254,6 +1283,10 @@
       wonMonths: [...rewards.wonMonths].sort(), legacyMonthsWon: rewards.legacyMonthsWon,
       monthsWon: rewards.legacyMonthsWon + rewards.wonMonths.size, loggedDays: [...rewards.loggedDays].sort() } };
   }
+  function treasuryCurrentView(state = {}, today = new Date()) {
+    const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(state.month) && state.month < month ? treasuryClose(state, month) : state;
+  }
   // Compatibility name: Treasury earns profile Reputation, never Character XP.
   function treasuryXp(state) {
     const rewards = treasuryRewardLedger(state);
@@ -1302,6 +1335,32 @@
     if (!PointyLogic?.computeParty) return [];
     return PointyLogic.computeParty(c, { classOf: name => c.heroClasses?.[name] || 'warrior' });
   }
+  function offerMerchantKey(offer) {
+    const name = String(offer.merchant || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+    // Older offers could store a generated quantity label in the merchant field.
+    const quantityLabel = /^[\d,.]+ (.+)$/.exec(name);
+    const unit = quantityLabel?.[1];
+    if (['merchant', 'ร้านค้า', 'ร้าน', 'ตัวเลือก'].includes(name) ||
+        (unit && (groupOf(unit) || ['มก.', 'pack/box'].includes(unit)))) return '';
+    return name;
+  }
+
+  function bargainSaving(ranked) {
+    const shops = new Map();
+    let meaningfulSpend = false;
+    ranked.forEach(offer => {
+      const key = offerMerchantKey(offer);
+      if (!key || !offer.norm.valid || !Number.isFinite(offer.pu)) return;
+      const current = shops.get(key) || Infinity;
+      shops.set(key, Math.min(current, offer.pu));
+      if (Number(offer.price) >= 100) meaningfulSpend = true;
+    });
+    if (shops.size < 3 || !meaningfulSpend) return 0;
+    const prices = [...shops.values()];
+    const saving = (1 - Math.min(...prices) / Math.max(...prices)) * 100;
+    return Math.abs(saving - 40) < 1e-12 ? 40 : saving;
+  }
+
   function playerProgress(boards = [], character = {}, modules = {}, opts = {}) {
     const scoped = opts.scoped !== false;
     const characterId = String(character?.id || opts.userId || '');
@@ -1362,14 +1421,11 @@
         const ranked = PointyLogic?.rankOffers ? PointyLogic.rankOffers(cmp.offers, cmp) : [];
         const best = ranked.find(o => o.isBest);
         if (best) bestRescue = Math.max(bestRescue, best.savePct || 0);
-        const hasMeaningfulSpend = meaningfulOffers.some(o => Number(o.price) >= 100);
-        if (best && meaningfulOffers.length >= 3 && hasMeaningfulSpend) {
-          qualifiedBargainRescue = Math.max(qualifiedBargainRescue, best.savePct || 0);
-        }
+        qualifiedBargainRescue = Math.max(qualifiedBargainRescue, bargainSaving(ranked));
       }
     });
 
-    const treasury = modules.treasury || {};
+    const treasury = treasuryCurrentView(modules.treasury || {}, opts.today);
     const trStats = treasury.stats || {};
     const treasuryRewards = treasuryRewardLedger(treasury);
     const monthsWon = treasuryRewards.legacyMonthsWon + treasuryRewards.wonMonths.size;
@@ -1424,7 +1480,7 @@
   Object.assign(PointyLogic, {
     nextActivity,
     PLAYER_ACHIEVEMENTS, playerProgress,
-    treasurySpent, treasuryBillPaid, treasuryProjection, treasuryClose, treasuryXp,
+    treasurySpent, treasuryBillPaid, treasuryProjection, treasuryClose, treasuryCurrentView, treasuryXp,
     debtDueStatus,
     settlementRevision,
     promptPayPayload,
@@ -1472,6 +1528,9 @@
     dailyDebtRate,
     dateOnlyMs,
     daysBetween,
+    debtDateKey,
+    debtDateMs,
+    debtPaymentDate,
     clampedDueDay,
     dueDateForMonth,
     dailyInterest,
@@ -1483,6 +1542,7 @@
     strategyTarget,
     simulateLair,
     slayerXpFrom,
+    characterDebtProgress,
     normalizeDebtState,
     settleUp
   });

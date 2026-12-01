@@ -59,6 +59,7 @@ function applyGlobalTheme(theme) {
 }
 
 let S = PointyLogic.normalizeDebtState(loadDebtState());
+let accountSlayerRecord;
 let SETTINGS = loadSettings();
 let STRIKE_OPEN = '';
 let EDIT_OPEN = '';
@@ -358,14 +359,7 @@ function moneyShort(n) {
   if (Math.abs(value) >= 1000000) return '฿' + (value / 1000000).toLocaleString(LANG === 'th' ? 'th-TH' : 'en-US', { maximumFractionDigits: 1 }) + 'M';
   return money(value);
 }
-function dateISO(date) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
-}
-function todayISO() { return dateISO(new Date()); }
-function dateMsFromISO(iso) {
-  return PointyLogic.dateOnlyMs(iso ? new Date(`${iso}T00:00:00`) : new Date());
-}
+function todayISO() { return PointyLogic.debtDateKey(); }
 function accrueDragonsToDate(dragons, date) {
   let added = 0;
   let days = 0;
@@ -396,7 +390,7 @@ function lairRecord(dragons, interestFed) {
     biggest,
     strikes,
     slain: (dragons || []).filter(d => d.slain).length,
-    interestFed: Math.round(Number(interestFed) || 0)
+    interestFed: Number(interestFed) || 0
   };
 }
 function classLabel(id) { const cls = CLASSES[PointyLogic.normalizeClass(id)] || CLASSES.warrior; return cls[LANG] || cls.th || cls.en; }
@@ -498,8 +492,6 @@ function persistSlayerRecord() {
   if (id.length !== 4) return;
   const registry = readLocalRegistry();
   const current = registry[id] || { id, createdAt: Date.now() };
-  const debtXp = PointyLogic.slayerXpFrom(S.dragons);
-  const tripXp = characterTripXp(current);
   registry[id] = {
     ...current,
     id,
@@ -507,20 +499,14 @@ function persistSlayerRecord() {
     class: PointyLogic.normalizeClass(S.slayer.class || current.class || 'dragoon'),
     gender: S.slayer.gender === 'female' ? 'female' : 'male',
     skin: S.slayer.skin || '',
-    debtXp,
-    xp: tripXp + debtXp,
+    ...PointyLogic.characterDebtProgress(current, S),
     updatedAt: Date.now()
   };
   writeLocalRegistry(registry);
 }
-function characterTripXp(record = {}) {
-  return record.trips
-    ? Object.values(record.trips).reduce((sum, xp) => sum + (Number(xp) || 0), 0)
-    : Math.max(0, (Number(record.xp) || 0) - (Number(record.debtXp) || 0));
-}
 function slayerTotalXp() {
-  const record = TEST_MODE ? readLocalRegistry()[S.slayer.characterId] : readDebtAccount()?.character;
-  return characterTripXp(record || {}) + PointyLogic.slayerXpFrom(S.dragons);
+  const record = TEST_MODE ? readLocalRegistry()[S.slayer.characterId] : accountSlayerRecord;
+  return PointyLogic.characterDebtProgress(record || {}, S).xp;
 }
 
 function ac() {
@@ -632,17 +618,21 @@ function dateShort(iso) {
 }
 function debtFreeLabel(months) {
   if (!isFinite(months)) return '—';
-  const d = new Date();
-  d.setMonth(d.getMonth() + Math.round(months));
-  return d.toLocaleDateString(LANG === 'en' ? 'en-US' : 'th-TH', { month: 'short', year: '2-digit' });
+  const [year, month] = todayISO().split('-').map(Number);
+  const d = new Date(Date.UTC(year, month - 1 + Math.round(months), 1));
+  return d.toLocaleDateString(LANG === 'en' ? 'en-US' : 'th-TH', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 }
 function aliveDragons() { return S.dragons.filter(d => !d.archived && !d.slain && Number(d.balance) > .005); }
 function targetId() { return PointyLogic.strategyTarget(S.dragons, SETTINGS.strategy || 'avalanche'); }
 
+function strikeAmount(d, requested = Number(d.payment) || Number(d.balance) || 0) {
+  return Math.min(requested, Number(d.balance) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
 function renderStrikeForm(d) {
   const id = h(d.id);
   const draft = STRIKE_DRAFT[d.id] || {};
-  const amt = draft.amount ?? fmtInput(Math.round(Number(d.payment) || Number(d.balance) || 0));
+  const amt = draft.amount ?? strikeAmount(d);
   const cls = PointyLogic.normalizeClass(S.slayer.class || 'dragoon');
   const glyph = CLASSES[cls].glyph;
   const moves = [
@@ -709,7 +699,7 @@ function renderDragonCard(d) {
   const paidPct = Math.max(0, Math.min(100, ((Number(d.original) - Number(d.balance)) / Math.max(1, Number(d.original))) * 100));
   const months = PointyLogic.payoffMonths(d);
   const regen = PointyLogic.monthlyInterest(d);
-  const todayMs = PointyLogic.dateOnlyMs(new Date());
+  const todayMs = PointyLogic.debtDateMs();
   const dailyRegen = PointyLogic.dailyInterest(d, todayMs, todayMs + 86400000);
   const adhoc = d.payMode === 'adhoc';
   const never = !adhoc && Number(regen) > 0 && !isFinite(months) && !d.slain;
@@ -757,13 +747,13 @@ function renderFx(fx) {
 
 function renderLogRow(d, row) {
   const edit = EDIT_LOG[d.id] === row.id;
+  const date = PointyLogic.debtPaymentDate(row);
   if (!edit) {
-    return `<button type="button" class="dc-log-row" title="${h(tt('dd_edit_strike'))}" onclick="openLogEdit('${h(d.id)}','${h(row.id)}')"><span class="dc-log-date">${h(row.date)}</span><span class="dc-log-dmg">−${money(row.amount)}</span></button>`;
+    return `<button type="button" class="dc-log-row" title="${h(tt('dd_edit_strike'))}" onclick="openLogEdit('${h(d.id)}','${h(row.id)}')"><span class="dc-log-date">${h(date ? dateShort(date) : row.date)}</span><span class="dc-log-dmg">−${money(row.amount)}</span></button>`;
   }
   const draft = EDIT_LOG_DRAFTS[logDraftKey(d.id, row.id)] || {};
-  const date = row.ts ? dateISO(new Date(row.ts)) : todayISO();
   const amountValue = draft.amount ?? fmtInput(row.amount);
-  const dateValue = draft.date ?? date;
+  const dateValue = draft.date ?? (date || todayISO());
   return `<div class="dc-log-edit">
     <div class="dc-le-amt"><span>฿</span><input id="log-amt-${h(d.id)}-${h(row.id)}" type="text" inputmode="decimal" value="${h(amountValue)}" oninput="PointyLogic.formatNumberInputElement(this); setLogEditDraft('${h(d.id)}','${h(row.id)}','amount',this.value)"></div>
     <input id="log-date-${h(d.id)}-${h(row.id)}" class="dc-le-date" type="date" max="${todayISO()}" value="${h(dateValue)}" oninput="setLogEditDraft('${h(d.id)}','${h(row.id)}','date',this.value)" onchange="setLogEditDraft('${h(d.id)}','${h(row.id)}','date',this.value)">
@@ -1050,14 +1040,14 @@ async function strikeDragon(id) {
     date = PointyLogic.readField(`strike-date-${id}`, { type: 'date', max: todayISO() });
   } catch (error) { toast(error.message); return; }
   const move = document.querySelector(`[data-dragon-id="${CSS.escape(id)}"] .dc-move.on`)?.dataset.move || 'projectile';
-  const ts = dateMsFromISO(date);
-  if (!Number.isFinite(ts) || ts < PointyLogic.dateOnlyMs(Math.max(Number(d.createdAt) || 0, Number(d.interestAccruedAt) || 0)) || ts > PointyLogic.dateOnlyMs(Date.now())) { toast('ตรวจวันที่ชำระ ต้องไม่ก่อนวันที่คิดดอกเบี้ยล่าสุดหรืออยู่ในอนาคต'); return; }
+  const ts = PointyLogic.debtDateMs(date);
+  if (!Number.isFinite(ts) || ts < PointyLogic.debtDateMs(Math.max(Number(d.createdAt) || 0, Number(d.interestAccruedAt) || 0)) || ts > PointyLogic.debtDateMs()) { toast('ตรวจวันที่ชำระ ต้องไม่ก่อนวันที่คิดดอกเบี้ยล่าสุดหรืออยู่ในอนาคต'); return; }
   const result = PointyLogic.applyDebtPayment(d, amount, ts);
   if (amount > result.balanceBefore + .005) { toast('ยอดชำระมากกว่ายอดหนี้รวมดอกเบี้ย'); return; }
   if (result.applied <= 0) return;
   const row = {
     id: uid(),
-    date: dateShort(date),
+    date,
     amount: result.applied,
     interest: result.interestPaid,
     principal: result.principalPaid,
@@ -1087,8 +1077,7 @@ async function strikeDragon(id) {
 async function endMonth() {
   const ids = aliveDragons().map(d => d.id);
   if (!ids.length) return;
-  const targetIso = todayISO();
-  const lastAccrued = dateMsFromISO(targetIso);
+  const lastAccrued = PointyLogic.debtDateMs();
   const { next, added } = accrueDragonsToDate(S.dragons, lastAccrued);
   const stats = { ...S.stats, interest: Number(S.stats?.interest || 0) + added };
   if (!await saveDebtState({ ...S, dragons: next, stats, lastAccrued })) return;
@@ -1142,7 +1131,7 @@ async function addDragon() {
   let form;
   try { form = formPayload('new', true); } catch (error) { toast(error.message); return; }
   const firstDragon = S.dragons.length === 0;
-  const now = PointyLogic.dateOnlyMs(new Date());
+  const now = PointyLogic.debtDateMs();
   const dragon = { id: uid(), name: { th: form.name, en: form.name }, ...form, unpaidInterest: 0, log: [], createdAt: now, interestAccruedAt: now, slain: false, slainAt: null };
   if (!await saveDebtState({ ...S, dragons: [...S.dragons, dragon] })) {
     document.querySelector('.debt-add-panel .btn-primary')?.focus();
@@ -1158,7 +1147,7 @@ async function addDragon() {
 async function saveDragon(id) {
   let form;
   try { form = formPayload(`edit-${id}`, true); } catch (error) { toast(error.message); return; }
-  const now = PointyLogic.dateOnlyMs(new Date());
+  const now = PointyLogic.debtDateMs();
   const dragons = S.dragons.map(d => d.id === id ? { ...d, name: { th: form.name, en: form.name }, ...form, interestAccruedAt: ['balance', 'original', 'apr', 'interestMode'].some(key => d[key] !== form[key]) ? now : d.interestAccruedAt, slain: form.balance <= .005, slainAt: form.balance <= .005 ? d.slainAt || Date.now() : null } : d);
   if (!await saveDebtState({ ...S, dragons })) return;
   EDIT_OPEN = '';
@@ -1252,10 +1241,13 @@ function setDragonArt(type, file) {
   reader.readAsDataURL(file);
 }
 function requestStrike(id, amount) {
+  const dragon = S.dragons.find(d => d.id === id);
+  if (!dragon) return;
   DRAGON_DETAILS.add(id);
   DEBT_FILTER = 'all'; DEBT_QUERY = '';
   STRIKE_OPEN = id;
   EDIT_OPEN = '';
+  STRIKE_DRAFT = { [id]: { amount: strikeAmount(dragon, amount) } };
   SFX.click();
   renderAll();
   setTimeout(() => {
@@ -1263,10 +1255,6 @@ function requestStrike(id, amount) {
     if (card) {
       const y = card.getBoundingClientRect().top + window.scrollY - 90;
       window.scrollTo({ top: y, behavior: SETTINGS.animations === false ? 'auto' : 'smooth' });
-    }
-    if (amount != null) {
-      const input = document.getElementById(`strike-amt-${id}`);
-      if (input) input.value = fmtInput(Math.round(Number(amount) || 0));
     }
   }, 0);
 }
@@ -1286,7 +1274,7 @@ function openLogEdit(id, logId) {
   EDIT_LOG_DRAFTS = row ? {
     [logDraftKey(id, logId)]: {
       amount: fmtInput(row.amount),
-      date: row.ts ? dateISO(new Date(row.ts)) : todayISO()
+      date: PointyLogic.debtPaymentDate(row) || todayISO()
     }
   } : {};
   EDIT_LOG = { [id]: logId };
@@ -1297,28 +1285,38 @@ function closeLogEdit(id) {
   EDIT_LOG_DRAFTS = {};
   renderAll();
 }
+async function saveReplayedDebt(id, change) {
+  const before = S.dragons.find(d => d.id === id);
+  if (!before) return false;
+  const after = PointyLogic.reviseDebtLog(before, change);
+  // With the same principal baseline, balance plus payments gives the total
+  // charged, including interest accrued after the last payment.
+  const paid = debt => (debt.log || []).reduce((sum, row) => sum + Number(row.amount), 0);
+  const interestDelta = (after.balance - before.balance) + (paid(after) - paid(before));
+  return saveDebtState({
+    ...S,
+    dragons: S.dragons.map(d => d.id === id ? after : d),
+    stats: { ...S.stats, interest: Math.max(0, Number(S.stats?.interest || 0) + interestDelta) }
+  });
+}
 async function saveLogEdit(id, logId) {
   const draft = EDIT_LOG_DRAFTS[logDraftKey(id, logId)] || {};
   const amountRaw = draft.amount ?? document.getElementById(`log-amt-${id}-${logId}`)?.value;
   const date = draft.date ?? document.getElementById(`log-date-${id}-${logId}`)?.value ?? todayISO();
-  let dragons;
   try {
     const amount = PointyLogic.validateNumber(amountRaw, { label: 'ยอดชำระ', min: .01 });
     PointyLogic.validateDate(date);
-    dragons = S.dragons.map(d => d.id === id ? PointyLogic.reviseDebtLog(d, { id: logId, amount, date }) : d);
+    if (!await saveReplayedDebt(id, { id: logId, amount, date })) return;
   }
   catch (error) { toast(error.message); return; }
-  if (!await saveDebtState({ ...S, dragons })) return;
   EDIT_LOG = {};
   EDIT_LOG_DRAFTS = {};
   renderAll();
   toast(tt('dd_saved'));
 }
 async function deleteStrikeLog(id, logId) {
-  let dragons;
-  try { dragons = S.dragons.map(d => d.id === id ? PointyLogic.reviseDebtLog(d, { id: logId, remove: true }) : d); }
+  try { if (!await saveReplayedDebt(id, { id: logId, remove: true })) return; }
   catch (error) { toast(error.message); return; }
-  if (!await saveDebtState({ ...S, dragons })) return;
   EDIT_LOG = {};
   EDIT_LOG_DRAFTS = {};
   renderAll();
@@ -1407,13 +1405,14 @@ function renderOverlay() {
 }
 
 function reconcileAccrualOnOpen() {
-  const { next, added, days } = accrueDragonsToDate(S.dragons, PointyLogic.dateOnlyMs(new Date()));
+  const today = PointyLogic.debtDateMs();
+  const { next, added, days } = accrueDragonsToDate(S.dragons, today);
   if (days <= 0) return;
-  S.lastAccrued = PointyLogic.dateOnlyMs(new Date());
+  S.lastAccrued = today;
   if (added <= 0) return;
   S.dragons = next;
   S.stats = { ...(S.stats || {}), interest: Number(S.stats?.interest || 0) + added };
-  ACCRUAL_NOTE = { n: days, days: true, added: Math.round(added) };
+  ACCRUAL_NOTE = { n: days, days: true, added };
   BREATHING = next.filter(d => !d.slain && Number(d.balance) > .005 && Number(d.apr) > 0).map(d => d.id);
   SFX.roar();
   setTimeout(() => { BREATHING = []; ACCRUAL_NOTE = null; renderAll(); }, 5000);
@@ -1466,7 +1465,9 @@ renderAll();
 window.PointyModuleCloud?.register({
   field: 'debt',
   empty: emptyDebtState,
-  apply(value) {
+  applyCharacter(character) { accountSlayerRecord = character; },
+  apply(value, character) {
+    accountSlayerRecord = character;
     S = PointyLogic.normalizeDebtState(value);
     SETTINGS.strategy = value.strategy === 'snowball' ? 'snowball' : 'avalanche';
     reconcileAccrualOnOpen();

@@ -65,6 +65,25 @@ test('Character board archive is reversible, persists and returns to the board',
   await page.getByRole('button',{name:/นำกลับมา/}).click();await expect(page.locator('.bd-status')).toHaveText('ใช้งานอยู่');
   await page.locator('#history a').click();await expect(page).toHaveURL(/\/trip\/\?id=9001&test=1/);await expect(page.locator('#trip-name-display')).toHaveText('เชียงใหม่ · ปาร์ตี้นักผจญภัย');
 });
+
+test('Character board pending balance keeps satang when shown and hides it in a private link', async ({ page }) => {
+  await fixture(page, { populated: false });
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pointy_test_trip_9001', JSON.stringify({
+      tripName: 'TEST Satang board', participants: ['Mali', 'Niran'], characterIds: { Mali: '1111', Niran: '2222' },
+      expenses: [{ id: 'snack', desc: 'Snack', amount: .98, paidBy: 'Mali', sharedBy: ['Mali', 'Niran'] }]
+    }));
+  });
+  await page.goto('/character/?id=1111&test=1');
+  await page.waitForSelector('.banner-name');
+  const balance = page.locator('.board-money .money').last();
+  await expect(balance).toHaveText('+฿0.49');
+  await page.getByRole('button', { name: 'ซ่อนยอดเงิน', exact: true }).click();
+  await expect(balance).toHaveText('••••');
+  await expect(page).toHaveURL(/private=1/);
+  await page.reload();
+  await expect(balance).toHaveText('••••');
+});
 test('Visitor profile never borrows account activity or ownership controls', async({page})=>{
   await fixture(page,{owner:false});await page.goto('/character/?id=1111&test=1');await ready(page);
   await expect(page.locator('#account')).not.toContainText('Visitor');await expect(page.locator('#account')).not.toContainText('design.demo');

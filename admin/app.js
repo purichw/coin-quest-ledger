@@ -15,7 +15,6 @@ const {
   uid,
   clone,
   characterLevelFromXp,
-  profileLevelFromReputation,
   normalizeUserStatus,
   mergeUserStatus,
   userLifecycleLabel,
@@ -37,6 +36,7 @@ let dirty = false;
 const boardSectionStates = new Map();
 let cloudUsers = [];
 let cloudTombstones = [];
+let cloudModules = null;
 const collapsedTombstones = new Set();
 let adminUser = null;
 let adminAuthReady = TEST_MODE;
@@ -235,7 +235,7 @@ async function loadPublished({ discardDraft = false } = {}) {
   initFirebase();
   let boards = [];
   let revisions = [];
-  let nextUsers = [], nextTombstones = [];
+  let nextUsers = [], nextTombstones = [], nextModules = null;
   if (TEST_MODE) {
     boards = Object.keys(sessionStorage)
       .filter(k => k.startsWith('pointy_test_trip_'))
@@ -243,21 +243,27 @@ async function loadPublished({ discardDraft = false } = {}) {
     revisions = JSON.parse(localStorage.getItem(LOCAL_REVISIONS_KEY) || '[]');
   } else {
     const db = firebase.firestore();
-    const [snap, revSnap, usersSnap, tombSnap] = await Promise.all([
+    const [snap, revSnap, usersSnap, tombSnap, modulesSnap] = await Promise.all([
       freshFirestoreGet(db.collection('trips')),
       freshFirestoreGet(db.collection('adminRevisions').orderBy('createdAt', 'desc').limit(20)),
       freshFirestoreGet(db.collection('users')),
-      freshFirestoreGet(db.collection('usernames').where('deleteReusable', '==', true).limit(100))
+      freshFirestoreGet(db.collection('usernames').where('deleteReusable', '==', true).limit(100)),
+      freshFirestoreGet(db.collection('playerModules')).catch(error => {
+        console.warn('Could not load Admin reputation sources', error);
+        return null;
+      })
     ]);
     boards = snap.docs.map(doc => normalizeBoard(doc.id, doc.data() || {}));
     revisions = revSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     nextUsers = usersSnap.docs.map(doc => normalizeCloudUser(doc.id, doc.data() || {})).filter(Boolean);
     nextTombstones = tombSnap.docs.map(doc => normalizeUsernameTombstone(doc.id, doc.data() || {})).filter(Boolean);
+    if (modulesSnap) nextModules = new Map(modulesSnap.docs.map(doc => [doc.id, doc.data()]));
   }
   boards.sort((a, b) => a.id.localeCompare(b.id));
   published = { boards, revisions };
   cloudUsers = nextUsers;
   cloudTombstones = nextTombstones;
+  cloudModules = nextModules;
   if (discardDraft) localStorage.removeItem(DRAFT_KEY);
   const saved = localStorage.getItem(DRAFT_KEY);
   draftWarning = '';
@@ -390,6 +396,7 @@ function normalizeCloudUser(uid, data = {}) {
   return {
     uid,
     userId,
+    characterId: charId,
     name,
     username: data.username || '',
     email: data.email || '',
@@ -552,17 +559,44 @@ function adminGroupByKey(key) { return adminGroups().find(g => g.key === key); }
 function charById(id) {
   return userRecords().flatMap(u => u.chars.map(c => ({ ...c, userId: u.userId, userName: u.name }))).find(c => c.id === id);
 }
-function boardStats(b) {
+function boardStats(b, today = new Date()) {
   const expenses = Array.isArray(b.data?.expenses) ? b.data.expenses : [];
-  const dragons = Array.isArray(b.data?.dragons) ? b.data.dragons : [];
+  const dragons = (Array.isArray(b.data?.dragons) ? b.data.dragons : []).map(d => ({
+    ...d, balance: Math.max(0, Number(d.balance ?? d.remaining) || 0)
+  }));
   const spend = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-  const balance = dragons.reduce((sum, d) => sum + Number(d.balance || d.remaining || 0), 0);
-  const overdue = dragons.filter(d => Number(d.dueDay || 0) > 0).length;
+  const balance = dragons.reduce((sum, d) => sum + d.balance, 0);
+  const overdue = dragons.filter(d => d.balance > .005 && PointyLogic.debtDueStatus(d, today)?.overdue).length;
   return { expenses: expenses.length, spend, dragons: dragons.length, balance, overdue };
 }
 function fmtMoney(v) { return '฿' + Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function userReputation(u) { return u.chars.reduce((sum, c) => sum + Number(c.xp || 0), 0) + u.adminGroups.length * 800; }
-function userLevel(u) { return profileLevelFromReputation(userReputation(u)).lvl; }
+function userProfileProgress(u) {
+  if (!u.uid || !cloudModules) return null;
+  const id = u.characterId;
+  const name = u.chars.find(c => c.id === id)?.name || u.name;
+  // Match the live boards available in the player's Home profile.
+  const boards = published.boards.flatMap(board => {
+    const raw = board.data;
+    if (raw.archived) return [];
+    const access = raw.access || {};
+    const owns = access.ownerUids?.includes(u.uid) || (id && raw.admin?.characterId === id);
+    const linked = id && Object.values(raw.characterIds || {}).includes(id);
+    const listed = owns || access.memberUids?.includes(u.uid) || access.formerUids?.includes(u.uid)
+      || (id && access.memberCharacterIds?.includes(id));
+    if (!listed) return [];
+    if (raw.webLedger?.version === 1) {
+      const member = raw.webLedger.members?.[u.uid];
+      if (!member || (raw.webLedger.ownerUid !== u.uid && member.leftAt)) return [];
+    } else if (!(owns || linked)) return [];
+    return [{ id: board.id, data: PointyLogic.normalizeTripState(raw) }];
+  });
+  const data = cloudModules.get(u.uid) || {};
+  return PointyLogic.playerProgress(boards, { id, name }, {
+    debt: PointyLogic.normalizeDebtState(data.debt || {}),
+    comparisons: Array.isArray(data.comparisons) ? data.comparisons : [],
+    treasury: data.treasury || {}
+  }, { accountName: u.name, userId: u.userId });
+}
 function idChip(kind, label, id = label, extra = '') {
   if (kind === 'char') return staticIdChip(kind, label, extra);
   const safeKind = kind === 'debt' ? 'debt' : kind;
@@ -1207,13 +1241,14 @@ function renderUsers() {
   const icon = window.CoinQuestIcons;
   const rows = records.map(u => {
     const profileId = u.chars.find(c => c.id)?.id;
+    const progress = userProfileProgress(u);
     const chars = u.chars.map(c => staticIdChip('char', c.id || '—', `<span>${h(c.name)}</span>`)).join('');
     return `<tr class="user-row" data-user-id="${h(u.userId)}" role="row">
       <td class="user-id" role="cell"><button class="idchip k-user" onclick="openUserSection(${q(u.userId)})"><span class="ic-ico">User</span><span>${h(u.userId)}</span></button></td>
       <td class="user-name" role="cell"><div class="cell-strong">${h(u.name)}</div>${u.username ? `<div class="cell-sub">@${h(u.username)}</div>` : ''}</td>
       <td class="user-character" role="cell"><div class="wrap-chips">${chars || '<span class="cell-sub">No character yet</span>'}</div>${u.chars.length && !profileId ? '<div class="cell-sub">No Character ID</div>' : ''}</td>
       <td class="user-boards" role="cell">${icon('scroll')}<span>${u.boards.length}</span><span class="user-compact-label">${u.boards.length === 1 ? 'board' : 'boards'}</span></td>
-      <td class="user-reputation" role="cell"><div aria-label="Profile reputation: ${userReputation(u)}">${levelBadge(userLevel(u))}<span class="cell-sub mono">${userReputation(u).toLocaleString()}</span></div></td>
+      <td class="user-reputation" role="cell">${progress ? `<div aria-label="Profile reputation: ${progress.reputation}">${levelBadge(progress.level.lvl)}<span class="cell-sub mono">${progress.reputation.toLocaleString()}</span></div>` : '<span class="cell-sub" aria-label="Profile reputation unavailable">—</span>'}</td>
       <td class="user-role ${u.adminGroups.length ? '' : 'is-empty'}" role="cell">${u.adminGroups.length ? `<span class="badge role">${icon('shield')}${u.adminGroups.length} Admin ${u.adminGroups.length === 1 ? 'role' : 'roles'}</span>` : '<span class="cell-sub">—</span>'}</td>
       <td class="user-status" role="cell">${statusBadgeFor(u.status)}</td>
       <td class="user-actions" role="cell"><div class="user-primary-actions">${characterProfileAction(profileId)}<button class="btn btn-ghost sm" onclick="openUserSection(${q(u.userId)})">Details</button></div><button class="user-more" aria-label="More actions for ${h(u.name)}" aria-haspopup="dialog" onclick="showUserActions(${q(u.userId)})">${icon('more')}</button></td>
@@ -1285,10 +1320,10 @@ function renderUserDetail(id) {
   const u = userById(id);
   if (!u) return card('User not found', '<button class="btn btn-ghost" onclick="closeDetail()">Back</button>');
   const icon = adminTavernIcon;
-  const reputation = userReputation(u);
+  const progress = userProfileProgress(u);
   const empty = (title, description = '') => `<div class="empty"><div class="e-t">${title}</div>${description ? `<p class="e-d">${description}</p>` : ''}</div>`;
   const summaryCounts = [['swords','Character',u.chars.length],['scroll','Boards',u.boards.length],['shield','Admin roles',u.adminGroups.length]].map(([art,label,count]) => `<div>${icon(art)}<strong>${count}</strong><span>${label}</span></div>`).join('');
-  const profile = userDetailSection('profile','Profile Summary','shield',`<div class="user-summary"><span class="admin-medallion medallion-users" aria-hidden="true"></span><div class="profile-name">${h(u.name)}</div>${u.username ? `<p class="user-summary-meta">@${h(u.username)}</p>` : ''}<p class="user-summary-meta">User ID · <span class="mono">${h(u.userId)}</span></p><div class="admin-detail-badges">${statusBadgeFor(u.status)}${u.adminGroups.length ? `<span class="badge role">${u.adminGroups.length} Admin ${u.adminGroups.length === 1 ? 'role' : 'roles'}</span>` : ''}</div><div class="user-reputation-summary"><span>Profile Reputation</span><strong>LV ${userLevel(u)} <span>${reputation.toLocaleString()}</span></strong><small>Separate from Character XP</small></div><div class="user-summary-counts">${summaryCounts}</div></div>`);
+  const profile = userDetailSection('profile','Profile Summary','shield',`<div class="user-summary"><span class="admin-medallion medallion-users" aria-hidden="true"></span><div class="profile-name">${h(u.name)}</div>${u.username ? `<p class="user-summary-meta">@${h(u.username)}</p>` : ''}<p class="user-summary-meta">User ID · <span class="mono">${h(u.userId)}</span></p><div class="admin-detail-badges">${statusBadgeFor(u.status)}${u.adminGroups.length ? `<span class="badge role">${u.adminGroups.length} Admin ${u.adminGroups.length === 1 ? 'role' : 'roles'}</span>` : ''}</div><div class="user-reputation-summary"><span>Profile Reputation</span>${progress ? `<strong>LV ${progress.level.lvl} <span>${progress.reputation.toLocaleString()}</span></strong><small>Separate from Character XP</small>` : '<strong>—</strong><small>Account reputation unavailable</small>'}</div><div class="user-summary-counts">${summaryCounts}</div></div>`);
   const chars = u.chars.map(c => {
     const level = characterLevelFromXp(c.xp);
     return `<article class="user-character-entry"><div class="user-entry-top"><div class="user-entry-identity"><span class="user-character-emblem">${icon('swords')}</span><div><h3>${h(c.name)}</h3><div class="user-character-meta">${staticIdChip('char',c.id || '—')}<span>${h(c.className)}</span>${levelBadge(level.lvl)}</div><p class="user-character-xp">Character XP <strong>${Number(c.xp || 0).toLocaleString()} XP</strong>${c.id ? '' : ' · No Character ID'}</p></div></div>${characterProfileAction(c.id)}</div><div class="xpbar" role="progressbar" aria-label="Character level progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.max(0,Math.min(100,level.pct || 0))}"><span style="width:${Math.max(0,Math.min(100,level.pct || 0))}%"></span></div><div class="user-linked-boards"><p class="section-label">Appears in</p><div class="wrap-chips">${c.boards.map(bid => { const b=boardById(bid); return b ? `<button class="idchip k-board" onclick="openBoardSection(${q(b.originalId)})"><span>Board ${h(b.urlId)}</span><span>${h(b.tripName)}</span></button>` : ''; }).join('') || '<span class="cell-sub">No boards</span>'}</div></div></article>`;

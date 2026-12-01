@@ -1114,8 +1114,7 @@
   }
   function loadTreasury() {
     const raw = TEST_MODE ? readScopedJson('pointy_treasury_v1', null) : moduleData('treasury');
-    if (raw && typeof raw === 'object') return raw;
-    return {};
+    return PointyLogic.treasuryCurrentView(raw && typeof raw === 'object' ? raw : {});
   }
   function monthKey(d) {
     const x = new Date(d);

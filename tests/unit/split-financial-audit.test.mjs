@@ -38,6 +38,23 @@ test('Firestore payer-map ordering cannot change a cent or the recipient', () =>
   assert.deepEqual(plain(L.splitShares(state.expenses[0])),plain(L.splitShares(reordered.expenses[0])));
 });
 
+test('exact half-satang ties split consistently across equal, weighted and item calculations', () => {
+  const parts = ['A', 'B'];
+  const amount = .57;
+  for (const split of [
+    { mode: 'equal' },
+    { mode: 'shares', weights: { A: .0001, B: .0001 } },
+    { mode: 'percent', weights: { A: 50, B: 50 } },
+    { mode: 'items', items: [{ name: 'Snack', amount, claimedBy: parts }] }
+  ]) {
+    const item = expense(amount, 'A', parts, split);
+    assert.deepEqual(plain(L.splitShares(item)), { A: .28, B: .29 });
+    const recorded = { id: 'actual', kind: 'repayment', from: 'B', to: 'A', amount: .28 };
+    assert.deepEqual(transfers({ participants: parts, expenses: [item], settlementRecords: [recorded] }), [{ from: 'B', to: 'A', amount: .01 }]);
+    assert.equal(recorded.amount, .28);
+  }
+});
+
 test('satang repair does not reopen a confirmed pair in an unchanged legacy ledger', () => {
   const state={participants:['A','B','C','D'],expenses:[expense(1,'A',['B','C','D'])]};
   state.settlementRecords=[{from:'B',to:'A',amount:.33,revision:L.settlementRevision(state),at:1}];
