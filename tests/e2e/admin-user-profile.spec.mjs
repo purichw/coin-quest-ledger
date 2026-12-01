@@ -17,7 +17,7 @@ test('User profile keeps every section open, separates reputation from XP, and s
   await expect(page.locator('.user-detail-section:visible')).toHaveCount(6);
   await expect(page.locator('.user-info-page [role="tab"], .user-info-page .tabs, .user-info-page [aria-expanded]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^(Tabs|Scroll|Impersonate|Edit|Invite admin)$/ })).toHaveCount(0);
-  await expect(page.locator('.user-reputation-summary')).toContainText('LV 2 920');
+  await expect(page.locator('.user-reputation-summary')).toContainText('LV 2 980');
   await expect(page.locator('.user-character-xp')).toContainText('120 XP');
   await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /\d+/);
   await expect(page.locator('#user-admin')).toContainText('Owner hash: —');

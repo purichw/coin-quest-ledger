@@ -373,7 +373,7 @@ function accrueDragonsToDate(dragons, date) {
   return { next, added, days };
 }
 function dueStatus(d, today = new Date()) {
-  return PointyLogic.debtDueStatus(d, today);
+  return PointyLogic.debtDueStatus(d, today, { bangkokCalendar: true });
 }
 function lairRecord(dragons, interestFed) {
   let reclaimed = 0;

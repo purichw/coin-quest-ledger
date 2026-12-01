@@ -15,7 +15,7 @@ test('Users keeps actual identities, counts and reputation in all responsive com
   await openUsersFixture(page);
   await expect(page.locator('.user-row')).toHaveCount(13);
   await expect(page.locator('.users-shortcuts button')).toHaveCount(4);
-  await expect(row(page, '2150').locator('.user-reputation')).toContainText('920');
+  await expect(row(page, '2150').getByLabel('Profile reputation: 980')).toContainText('LV 2');
   await expect(row(page, '2150').locator('.user-role')).toContainText('1 Admin role');
   await expect(row(page, '4717').locator('.user-boards')).toContainText('2');
   await expect(row(page, '6616').locator('.user-boards')).toContainText('0');

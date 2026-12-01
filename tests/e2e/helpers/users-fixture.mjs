@@ -31,6 +31,8 @@ export async function openUsersFixture(page, { empty = false } = {}) {
       userId: id, name: names[i], username: i === 5 ? 'test.purich' : '',
       character: i === 9 ? {} : { id, name: i === 3 ? 'นักล่า QA Mobile' : i === 2 ? 'TEST Hero 2028' : names[i], class: 'ranger', xp: i === 3 || i === 8 ? 120 : 0 }
     }));
+    // One won Treasury month and six on-time bills earn 980 Reputation.
+    cloudModules = new Map([['fixture-2150', { treasury: { stats: { wonMonths: ['2026-09'], onTime: 6 } } }]]);
     render();
   });
 }

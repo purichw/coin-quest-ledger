@@ -566,7 +566,7 @@ function boardStats(b, today = new Date()) {
   }));
   const spend = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
   const balance = dragons.reduce((sum, d) => sum + d.balance, 0);
-  const overdue = dragons.filter(d => d.balance > .005 && PointyLogic.debtDueStatus(d, today)?.overdue).length;
+  const overdue = dragons.filter(d => d.balance > .005 && PointyLogic.debtDueStatus(d, today, { bangkokCalendar: true })?.overdue).length;
   return { expenses: expenses.length, spend, dragons: dragons.length, balance, overdue };
 }
 function fmtMoney(v) { return '฿' + Number(v || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }

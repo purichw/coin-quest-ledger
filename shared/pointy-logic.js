@@ -413,7 +413,7 @@
   const DEBT_DAY_MS = 86400000;
   const BANGKOK_OFFSET_MS = 7 * 3600000;
 
-  function debtDateKey(value = Date.now()) {
+  function debtDateKey(value = Date.now(), bangkokCalendar = true) {
     // An entered calendar date takes precedence over the legacy timestamp.
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
       const timestamp = Date.parse(value);
@@ -421,25 +421,29 @@
     }
     const instant = typeof value?.getTime === 'function' ? value.getTime() : value;
     if (typeof instant !== 'number' || !Number.isFinite(instant) || instant <= 0) return '';
-    const bangkok = new Date(instant + BANGKOK_OFFSET_MS);
-    return Number.isFinite(bangkok.getTime()) ? bangkok.toISOString().slice(0, 10) : '';
+    const offset = bangkokCalendar ? BANGKOK_OFFSET_MS : -new Date(instant).getTimezoneOffset() * 60000;
+    const day = new Date(instant + offset);
+    return Number.isFinite(day.getTime()) ? day.toISOString().slice(0, 10) : '';
   }
 
   function debtDateMs(value) {
     return Date.parse(debtDateKey(value)) - BANGKOK_OFFSET_MS;
   }
 
-  function debtPaymentDate(row) {
-    return debtDateKey(row.date || '') || debtDateKey(Number(row.ts));
+  function debtPaymentDate(row, bangkokCalendar = true) {
+    const date = debtDateKey(row.date || '');
+    const timestamp = debtDateKey(Number(row.ts), bangkokCalendar);
+    return bangkokCalendar ? date || timestamp : timestamp || date;
   }
 
-  function debtDueStatus(d, today = new Date()) {
+  // Existing callers use the device calendar. The web account ledger uses Bangkok.
+  function debtDueStatus(d, today = new Date(), { bangkokCalendar = false } = {}) {
     if (d.archived || d.payMode === 'adhoc' || !d.dueDay || d.slain) return null;
-    const key = debtDateKey(today);
+    const key = debtDateKey(today, bangkokCalendar);
     if (!key) return null;
     const [year, month, day] = key.split('-').map(Number);
     const paid = (d.log || []).reduce((sum, row) => {
-      return debtPaymentDate(row).slice(0, 7) === key.slice(0, 7) ? sum + (Number(row.amount) || 0) : sum;
+      return debtPaymentDate(row, bangkokCalendar).slice(0, 7) === key.slice(0, 7) ? sum + (Number(row.amount) || 0) : sum;
     }, 0);
     const required = Math.min(Number(d.payment) || 0, Math.max(0, Number(d.balance) || 0) + paid);
     const paidThisMonth = required > 0 && paid + .005 >= required;

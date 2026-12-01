@@ -132,6 +132,7 @@ test('Debt: legacy Thai timestamps and explicit payment dates use one calendar',
   const originalZone = process.env.TZ;
   const legacyTimestamp = Date.parse('2026-12-01T00:00:00+07:00');
   const now = new Date('2026-12-02T00:30:00+07:00');
+  const accountCalendar = { bangkokCalendar: true };
   const dragon = { balance: 1000, original: 1000, apr: 36.5, interestMode: 'reducing',
     interestAccruedAt: legacyTimestamp, payment: 100, dueDay: 1, payMode: 'monthly' };
   try {
@@ -142,10 +143,10 @@ test('Debt: legacy Thai timestamps and explicit payment dates use one calendar',
       assert.equal(result.days, 1);
       assert.equal(result.interest, 1);
       assert.equal(result.balanceAfter, 901);
-      assert.equal(L.debtDueStatus({ ...dragon, log: [{ ts: legacyTimestamp, amount: 100 }] }, now).overdue, false);
+      assert.equal(L.debtDueStatus({ ...dragon, log: [{ ts: legacyTimestamp, amount: 100 }] }, now, accountCalendar).overdue, false);
       const conflicting = { ts: Date.parse('2026-11-30T00:00:00+07:00'), date: '2026-12-01', amount: 100 };
       assert.equal(L.debtPaymentDate(conflicting), '2026-12-01');
-      assert.equal(L.debtDueStatus({ ...dragon, log: [conflicting] }, now).overdue, false);
+      assert.equal(L.debtDueStatus({ ...dragon, log: [conflicting] }, now, accountCalendar).overdue, false);
     }
   } finally {
     if (originalZone === undefined) delete process.env.TZ;

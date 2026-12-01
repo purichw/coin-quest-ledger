@@ -52,9 +52,10 @@ test('debt create and edit reject invalid terms instead of clamping or dropping 
 });
 
 test('renaming accrued debt preserves principal, precise balance and the interest calculation date after reload', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T01:30:00+07:00'));
   await page.goto('/debt/?test=1');
   const original = await page.evaluate(() => {
-    const time = PointyLogic.dateOnlyMs(new Date()) - 86400000;
+    const time = Date.parse('2026-12-01T00:00:00+07:00');
     const dragon = { id: 'qa-accrued', name: 'TEST accrued', type: 'card', balance: 1100.1234567, original: 1000, apr: 12, payment: 100, dueDay: 15, payMode: 'monthly', interestMode: 'simple', log: [], createdAt: time, interestAccruedAt: time };
     S.dragons = [dragon]; renderAll(); openEdit(dragon.id); return dragon;
   });
