@@ -67,7 +67,28 @@ jobs:
 
       - name: Install Chromium headless shell
         if: matrix.task == 'browser'
-        run: npx playwright install --with-deps --only-shell chromium
+        run: |
+          ./node_modules/.bin/playwright install --only-shell chromium
+
+          launch_chromium() {
+            node --input-type=module <<'NODE'
+          import { chromium } from '@playwright/test';
+          const browser = await chromium.launch({ headless: true, timeout: 15_000 });
+          await browser.close();
+          NODE
+          }
+
+          if launch_output=$(launch_chromium 2>&1); then
+            echo "Chromium launched using the runner's system libraries."
+          elif [[ "$launch_output" == *"Host system is missing dependencies to run browsers."* ||
+                  "$launch_output" == *"error while loading shared libraries"* ]]; then
+            printf '%s\n' "$launch_output"
+            ./node_modules/.bin/playwright install-deps chromium
+            launch_chromium
+          else
+            printf '%s\n' "$launch_output" >&2
+            exit 1
+          fi
       - name: Run browser tests
         if: matrix.task == 'browser'
         env:

@@ -1,6 +1,6 @@
 # Deployment And Rollback Runbook
 
-Last updated 2026-12-01
+Last updated 2026-12-02
 
 ## Purpose
 
@@ -83,7 +83,10 @@ Native source checks do not replace the Simulator gate in `mobile/AGENTS.md`.
 2. **Run the checks in parallel.** The full suite runs all Playwright tests in
    eight shards, web syntax/asset/unit checks and isolated Firebase tests,
    and native contracts. The focused suite runs the selected Playwright specs
-   in one job.
+   in one job. Browser jobs install the Chromium headless shell for the
+   lockfile's Playwright version and verify it launches on the runner. If
+   Chromium reports missing system libraries, the job installs them with
+   Playwright and checks the launch again. Other launch errors fail the step.
 3. **Deploy current main.** A main push releases after every selected job
    succeeds. The deploy job checks the current branch tip, builds in GitHub
    Actions, uploads the prebuilt output to Vercel and verifies the canonical URL
@@ -115,6 +118,10 @@ Measure focused and full runs separately under the new workflow. Compare the
 longest test job, deploy start, Vercel build readiness and the canonical URL.
 Inspect the active phase and recent log timestamps; GitHub's live job page can
 show progress before CLI log downloads become available.
+For Chromium setup, distinguish the browser download from the system package
+fallback in the step log. In the full run for `1db097d`, the slowest setup took
+5 minutes 4 seconds. Ubuntu package downloads took 4 minutes 1 second and the
+Chromium and FFmpeg downloads took about 4 seconds.
 Use a full commit SHA when filtering runs; short-SHA filters can miss a run.
 Investigate immediately on a failed assertion, wrong SHA or
 authentication error; inspect after 3 minutes with no run, 5 minutes queued with
