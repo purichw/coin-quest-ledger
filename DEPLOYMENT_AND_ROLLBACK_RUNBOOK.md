@@ -82,13 +82,18 @@ Native source checks do not replace the Simulator gate in `mobile/AGENTS.md`.
    pull requests and manual validation runs use the full suite.
 2. **Run the checks in parallel.** The full suite runs all Playwright tests in
    eight shards with three workers per shard on GitHub's four-vCPU runners.
+   [The shard planner](scripts/ci-playwright-shards.mjs) discovers the current
+   tests and distributes them by measured duration. It spreads the independent
+   account persistence cases across shards and keeps other files together
+   within each browser project. Cases without timings use an estimate. Each job
+   verifies Playwright resolves the assigned list before running it.
    Web syntax/asset/unit checks, isolated Firebase tests and native contracts
    run alongside them. The focused suite runs the selected Playwright specs
    in one job with the configured two workers. Browser jobs install the
    Chromium headless shell for the lockfile's Playwright version and verify
-   it launches on the runner. If
-   Chromium reports missing system libraries, the job installs them with
-   Playwright and checks the launch again. Other launch errors fail the step.
+   it launches on the runner. If Chromium reports missing system libraries,
+   the job installs them with Playwright and checks the launch again. Other
+   launch errors fail the step.
 3. **Deploy current main.** A main push releases after every selected job
    succeeds. The deploy job checks the current branch tip, builds in GitHub
    Actions, uploads the prebuilt output to Vercel and verifies the canonical URL
@@ -128,8 +133,13 @@ In the full run for `4e3ddcc`, Chromium setup took 5–8 seconds per job.
 With two workers per shard, the browser test step took 71–212 seconds.
 Shard 6/8 ran tests for 212 seconds, with most of its time spent in account
 persistence scenarios. Shard 8/8 finished last after a later test start.
-Compare the browser step separately from checkout and deployment when
-evaluating the three-worker configuration.
+With three workers in [the full run for `0eb48c6`](https://github.com/purichw/coin-quest-ledger/actions/runs/47031526144),
+the test steps ranged from 59 to 177 seconds. Account persistence used 373 of
+513 measured worker-seconds in shard 6/8. The
+[timing profile](scripts/ci-playwright-timings.json) uses that run's individual
+account case durations and average case durations per file and browser project.
+Refresh it from a comparable successful full run if the load becomes uneven.
+Compare the browser steps separately from checkout and deployment.
 Use a full commit SHA when filtering runs; short-SHA filters can miss a run.
 Investigate immediately on a failed assertion, wrong SHA or
 authentication error; inspect after 3 minutes with no run, 5 minutes queued with
