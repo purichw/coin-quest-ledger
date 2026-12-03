@@ -96,7 +96,9 @@ jobs:
           SPECS_JSON: ${{ needs.scope.outputs.specs }}
         run: |
           if [[ -n "$SHARD" ]]; then
-            npm run test:e2e -- --shard="$SHARD"
+            # Full-suite jobs use a four-vCPU public runner. Leave capacity
+            # for Chromium's child processes and the local web server.
+            npm run test:e2e -- --shard="$SHARD" --workers=3
           else
             specs=$(jq -er 'if type == "array" and length > 0 then .[] else error("No focused specs") end' <<< "$SPECS_JSON")
             args=()

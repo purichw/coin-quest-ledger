@@ -1,6 +1,6 @@
 # Deployment And Rollback Runbook
 
-Last updated 2026-12-02
+Last updated 2026-12-03
 
 ## Purpose
 
@@ -81,10 +81,12 @@ Native source checks do not replace the Simulator gate in `mobile/AGENTS.md`.
    browser specs. Shared components, logic, configuration, unverified bases,
    pull requests and manual validation runs use the full suite.
 2. **Run the checks in parallel.** The full suite runs all Playwright tests in
-   eight shards, web syntax/asset/unit checks and isolated Firebase tests,
-   and native contracts. The focused suite runs the selected Playwright specs
-   in one job. Browser jobs install the Chromium headless shell for the
-   lockfile's Playwright version and verify it launches on the runner. If
+   eight shards with three workers per shard on GitHub's four-vCPU runners.
+   Web syntax/asset/unit checks, isolated Firebase tests and native contracts
+   run alongside them. The focused suite runs the selected Playwright specs
+   in one job with the configured two workers. Browser jobs install the
+   Chromium headless shell for the lockfile's Playwright version and verify
+   it launches on the runner. If
    Chromium reports missing system libraries, the job installs them with
    Playwright and checks the launch again. Other launch errors fail the step.
 3. **Deploy current main.** A main push releases after every selected job
@@ -122,6 +124,12 @@ For Chromium setup, distinguish the browser download from the system package
 fallback in the step log. In the full run for `1db097d`, the slowest setup took
 5 minutes 4 seconds. Ubuntu package downloads took 4 minutes 1 second and the
 Chromium and FFmpeg downloads took about 4 seconds.
+In the full run for `4e3ddcc`, Chromium setup took 5–8 seconds per job.
+With two workers per shard, the browser test step took 71–212 seconds.
+Shard 6/8 ran tests for 212 seconds, with most of its time spent in account
+persistence scenarios. Shard 8/8 finished last after a later test start.
+Compare the browser step separately from checkout and deployment when
+evaluating the three-worker configuration.
 Use a full commit SHA when filtering runs; short-SHA filters can miss a run.
 Investigate immediately on a failed assertion, wrong SHA or
 authentication error; inspect after 3 minutes with no run, 5 minutes queued with
