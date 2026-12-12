@@ -41,6 +41,7 @@ screenshot is not proof of current production/device health.
 | Domain, hosting or auth origin | `DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md`, `SECURITY_AND_FIREBASE_RULES.md`, `NATIVE_WEB_PARITY.md` | CI alias, Firebase authorized domains, native share/parser/recovery URLs, `tests/unit/production-domain.test.mjs`; `$release-gate`, `$firebase-account-management` |
 | Tests/release | `TESTING_MATRIX.md`, `DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md`, `PROD_SMOKE_HARNESS.md` | `.github/workflows/test.yml`, `scripts/prod-smoke.mjs`; `$release-gate`, `$github-actions-repair` only when diagnosis is needed |
 | Web requirements, decisions or test results | [BRD/FRD](https://docs.google.com/document/d/15Ajk4sxiem7NDRuIa7MzrXI_QD4VjFZIR_bczmjiv74/edit?tab=t.0), [Test Cases](https://docs.google.com/spreadsheets/d/1-YN5AuWdmxpvdIE9s42wg13TEoHUOOElGTLu2RKe5xg/edit?gid=0#gid=0) | `$brd-frd-test-cases`; append Test Results with the exact revision and evidence |
+| DeepX resource selection, export or intake | `docs/DEEPX_RESOURCE_IMPORTS.md` for completed imports and canonical IDs | `$deepx-resource-export`. Check the receipt and live library for equivalent items before preparing another import. |
 | Docs, context or next work | `Memory.md`, `roadmap.md`, relevant domain doc | `$docs-cartographer`, `$skill-creator` for skill edits |
 | Restore/rollback | `docs/rollback-parking-lot.md`, current diff and recovery checkpoint | `$rollback-guardrail`; avoid reverting the combined rebuild/backend commit |
 

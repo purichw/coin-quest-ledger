@@ -1,6 +1,6 @@
 # Project Structure Guide
 
-Last updated: 2026-12-01
+Last updated: 2026-12-12
 
 ## Purpose
 
@@ -19,6 +19,8 @@ Use `REFACTOR_READINESS_AUDIT.md` before any broad extraction or module split.
 Use [Web BRD/FRD](https://docs.google.com/document/d/15Ajk4sxiem7NDRuIa7MzrXI_QD4VjFZIR_bczmjiv74/edit?tab=t.0)
 and [Test Cases](https://docs.google.com/spreadsheets/d/1-YN5AuWdmxpvdIE9s42wg13TEoHUOOElGTLu2RKe5xg/edit?gid=0#gid=0)
 for confirmed requirements, acceptance criteria and execution history.
+Use the [DeepX resource import record](docs/DEEPX_RESOURCE_IMPORTS.md) for
+canonical resource IDs, file hashes and intake verification.
 
 ## Root Files
 
